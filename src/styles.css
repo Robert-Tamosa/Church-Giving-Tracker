@@ -1,0 +1,51 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: 'Newsreader', ui-serif, Georgia, serif;
+
+  --color-paper: #f5f6f3;
+  --color-surface: #ffffff;
+  --color-ink: #1b2a41;
+  --color-mute: #566274;
+  --color-line: #d8ddd6;
+  --color-pine: #1f6f5c;
+  --color-pine-dark: #17564a;
+  --color-pine-wash: #e4f0ec;
+  --color-amber: #8a4f0b;
+  --color-amber-wash: #fbf0d9;
+  --color-brick: #a63d2f;
+  --color-brick-wash: #fbebe8;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-pine);
+    outline-offset: 2px;
+  }
+  h1,
+  h2 {
+    @apply font-serif;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  dialog::backdrop {
+    background: rgb(27 42 65 / 0.45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

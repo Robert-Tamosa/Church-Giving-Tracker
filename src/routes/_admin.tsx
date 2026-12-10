@@ -1,0 +1,34 @@
+import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
+import { useQuery } from '@tanstack/react-query'
+import { Shell } from '~/components/shell'
+import { memberCountsQuery } from '~/lib/queries'
+import { homeFor, loadSession } from '~/lib/session'
+
+/** Treasurer only. Every server function behind these pages re-checks the role. */
+export const Route = createFileRoute('/_admin')({
+  beforeLoad: async ({ context }) => {
+    const user = await loadSession(context.queryClient)
+    if (!user) throw redirect({ to: '/login' })
+    if (user.role !== 'admin' || user.status !== 'VERIFIED') throw redirect({ to: homeFor(user) })
+    return { user }
+  },
+  component: AdminLayout,
+})
+
+function AdminLayout() {
+  const { user } = Route.useRouteContext()
+  const { data: counts } = useQuery({ ...memberCountsQuery, refetchInterval: 60_000 })
+  return (
+    <Shell
+      user={user}
+      nav={[
+        { to: '/admin/members', label: 'Members', badge: counts?.PENDING },
+        { to: '/admin/commitments', label: 'Commitments' },
+        { to: '/admin/ledger', label: 'Gifts & ledger' },
+        { to: '/admin/audit', label: 'Audit log' },
+      ]}
+    >
+      <Outlet />
+    </Shell>
+  )
+}

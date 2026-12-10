@@ -1,0 +1,6 @@
+node_modules
+.env
+.output
+dist
+.tanstack
+src/routeTree.gen.ts

@@ -1,0 +1,78 @@
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { useSuspenseQuery } from '@tanstack/react-query'
+import { z } from 'zod'
+import { Empty, Pager } from '~/components/ui'
+import { formatDateTime } from '~/lib/format'
+import { formatPHP } from '~/lib/money'
+import { auditQuery } from '~/lib/queries'
+
+const searchSchema = z.object({ page: z.number().int().min(0).default(0).catch(0) })
+
+export const Route = createFileRoute('/_admin/admin/audit')({
+  validateSearch: searchSchema,
+  loaderDeps: ({ search }) => ({ page: search.page }),
+  loader: ({ context, deps }) => context.queryClient.ensureQueryData(auditQuery(deps.page)),
+  component: Audit,
+})
+
+const ACTIONS: Record<string, string> = {
+  'member.verified': 'Verified a member',
+  'member.rejected': 'Declined a signup',
+  'member.pending': 'Reopened a signup',
+  'member.password_reset': 'Reset a member password',
+  'commitment.assigned': 'Assigned a commitment',
+  'ledger.gift_recorded': 'Recorded a gift',
+  'ledger.balance_adjusted': 'Adjusted a balance',
+  'ledger.entry_reversed': 'Reversed an entry',
+}
+const MONEY_KEYS = new Set(['amount', 'targetAmount'])
+
+function describe(meta: Record<string, string | number | boolean | null>) {
+  return Object.entries(meta)
+    .filter(([k, v]) => v !== null && !['memberId', 'commitmentId', 'reverses'].includes(k))
+    .map(([k, v]) => `${k}: ${MONEY_KEYS.has(k) && typeof v === 'number' ? formatPHP(v) : v}`)
+    .join(' · ')
+}
+
+function Audit() {
+  const { page } = Route.useSearch()
+  const navigate = useNavigate({ from: Route.fullPath })
+  const { data } = useSuspenseQuery(auditQuery(page))
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-3xl">Audit log</h1>
+        <p className="mt-1 text-sm text-mute">Every approval, assignment and money entry, with who did it. Entries cannot be changed or deleted.</p>
+      </div>
+      {data.rows.length === 0 ? (
+        <Empty title="Nothing logged yet" />
+      ) : (
+        <>
+          <div className="overflow-x-auto rounded-lg border border-line bg-surface">
+            <table className="w-full min-w-[40rem] text-left text-sm">
+              <thead className="border-b border-line text-mute">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">When</th>
+                  <th className="px-4 py-2.5 font-medium">Who</th>
+                  <th className="px-4 py-2.5 font-medium">What</th>
+                  <th className="px-4 py-2.5 font-medium">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {data.rows.map((r) => (
+                  <tr key={r.id}>
+                    <td className="whitespace-nowrap px-4 py-3">{formatDateTime(r.createdAt)}</td>
+                    <td className="px-4 py-3">{r.actorName}</td>
+                    <td className="px-4 py-3 font-medium">{ACTIONS[r.action] ?? r.action}</td>
+                    <td className="px-4 py-3 text-mute">{describe(r.metadata)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pager page={page} hasMore={data.hasMore} onChange={(p) => navigate({ search: { page: p } })} />
+        </>
+      )}
+    </div>
+  )
+}
