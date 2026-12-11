@@ -9,6 +9,7 @@ export type EntryRow = {
   amount: number
   method: keyof typeof METHOD_LABELS | null
   reference: string | null
+  givenTo: string | null
   note: string | null
   receivedOn: string
   commitmentTitle?: string | null
@@ -49,7 +50,7 @@ export function EntriesTable({ rows, showFund }: { rows: EntryRow[]; showFund?: 
               </td>
               <td className="px-4 py-3 text-mute">
                 {showFund && e.kind !== 'PAYMENT' && <Badge tone="amber">{kindLabel(e)}</Badge>}{' '}
-                {[showFund && e.kind === 'PAYMENT' ? kindLabel(e) : null, e.reference ? `Ref ${e.reference}` : null, e.note]
+                {[showFund && e.kind === 'PAYMENT' ? kindLabel(e) : null, e.givenTo ? `Given to ${e.givenTo}` : null, e.reference ? `Ref ${e.reference}` : null, e.note]
                   .filter(Boolean)
                   .join(' · ') || (showFund ? '' : '—')}
               </td>

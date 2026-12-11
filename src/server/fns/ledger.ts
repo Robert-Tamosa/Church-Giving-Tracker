@@ -2,61 +2,67 @@ import { createServerFn } from '@tanstack/react-start'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { fail } from '../../lib/errors'
-import { COMMITMENT_FUNDS, formatPHP, parseAmountToCentavos } from '../../lib/money'
+import { COMMITMENT_TYPES, formatPHP, parseAmountToCentavos } from '../../lib/money'
 import {
   amountTextSchema,
   idempotencyKeySchema,
+  optionalAmountTextSchema,
   signedAmountTextSchema,
   uuidSchema,
+  ymdSchema,
 } from '../../lib/validators'
 import { writeAudit } from '../audit'
 import { db, type Tx } from '../db'
 import { user } from '../db/auth-schema'
-import { commitments, ledgerEntries } from '../db/schema'
+import { commitmentMembers, commitments, ledgerEntries } from '../db/schema'
 import { adminOnly, memberOnly } from '../guards'
 import { publicEntryColumns } from './commitments'
 
 const PAGE_SIZE = 25
-const FUNDS = ['TITHE', 'OFFERING', ...COMMITMENT_FUNDS] as const
-const isCommitmentFund = (f: string): f is (typeof COMMITMENT_FUNDS)[number] =>
-  (COMMITMENT_FUNDS as readonly string[]).includes(f)
-
 const today = () => new Date().toISOString().slice(0, 10)
+const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
 
-/** Locks the commitment row so two simultaneous postings cannot both pass the balance check. */
-async function lockCommitment(tx: Tx, id: string) {
-  const [c] = await tx.select().from(commitments).where(eq(commitments.id, id)).for('update')
-  return c
+/** Locks one member's slice of a commitment so two simultaneous postings cannot both pass the balance check. */
+async function lockAssignment(tx: Tx, commitmentId: string, memberId: string) {
+  const [row] = await tx
+    .select({
+      targetAmount: commitmentMembers.targetAmount,
+      type: commitments.type,
+      name: commitments.name,
+      schedule: commitments.schedule,
+    })
+    .from(commitmentMembers)
+    .innerJoin(commitments, eq(commitments.id, commitmentMembers.commitmentId))
+    .where(and(eq(commitmentMembers.commitmentId, commitmentId), eq(commitmentMembers.memberId, memberId)))
+    .for('update', { of: commitmentMembers })
+  return row
 }
 
-async function paidFor(tx: Tx, commitmentId: string) {
+async function paidFor(tx: Tx, commitmentId: string, memberId: string) {
   const [row] = await tx
     .select({ paid: sql<number>`coalesce(sum(${ledgerEntries.amount}), 0)`.mapWith(Number) })
     .from(ledgerEntries)
-    .where(eq(ledgerEntries.commitmentId, commitmentId))
+    .where(and(eq(ledgerEntries.commitmentId, commitmentId), eq(ledgerEntries.memberId, memberId)))
   return row?.paid ?? 0
 }
 
 /** A retry or double-click re-sends the same key; return the original result instead of posting twice. */
 async function findByKey(tx: Tx, key: string) {
-  const [existing] = await tx
-    .select({ id: ledgerEntries.id })
-    .from(ledgerEntries)
-    .where(eq(ledgerEntries.idempotencyKey, key))
+  const [existing] = await tx.select({ id: ledgerEntries.id }).from(ledgerEntries).where(eq(ledgerEntries.idempotencyKey, key))
   return existing
 }
 
-/* ------------------------------- gifts ------------------------------- */
+/* ------------------- member gifts toward a commitment ------------------- */
 
 const giftSchema = z.object({
   idempotencyKey: idempotencyKeySchema,
   memberId: z.string().min(1),
-  fund: z.enum(FUNDS),
-  commitmentId: uuidSchema.nullable(),
+  commitmentId: uuidSchema,
   amount: amountTextSchema,
   method: z.enum(['CASH', 'CHECK', 'BANK_TRANSFER', 'OTHER']),
   reference: z.string().trim().max(60).optional(),
-  receivedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the date the gift was received'),
+  givenTo: z.string().trim().max(100).optional(),
+  receivedOn: ymdSchema,
   note: z.string().trim().max(300).optional(),
 })
 
@@ -66,38 +72,35 @@ export const recordGiftFn = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) => {
     const amount = parseAmountToCentavos(data.amount)
     if (amount === null || amount <= 0) fail('Enter a valid amount.')
-    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
-    if (data.receivedOn > tomorrow) fail('The received date cannot be in the future.')
+    if (data.receivedOn > tomorrow()) fail('The received date cannot be in the future.')
 
     return db.transaction(async (tx) => {
       const dup = await findByKey(tx, data.idempotencyKey)
       if (dup) return { id: dup.id, duplicate: true as const }
 
       const [member] = await tx
-        .select({ id: user.id, status: user.status, role: user.role })
+        .select({ status: user.status, role: user.role })
         .from(user)
         .where(eq(user.id, data.memberId))
       if (!member || member.role !== 'member' || member.status !== 'VERIFIED') {
         fail('Gifts can only be recorded for verified members.')
       }
 
-      if (isCommitmentFund(data.fund)) {
-        if (!data.commitmentId) fail('Choose which commitment this payment is for.')
-        const c = await lockCommitment(tx, data.commitmentId)
-        // Same message for "not found" and "belongs to someone else".
-        if (!c || c.memberId !== data.memberId || c.fund !== data.fund) {
-          fail('That commitment does not belong to this member and fund.')
-        }
-        const remaining = c.targetAmount - (await paidFor(tx, c.id))
+      const a = await lockAssignment(tx, data.commitmentId, data.memberId)
+      // Same message for "no such commitment" and "not assigned to this member".
+      if (!a) fail('That commitment is not assigned to this member.')
+      if (a.targetAmount === null) fail("Set this member's amount on the Commitments page before recording a payment.")
+
+      // A one-time period commitment has a fixed total, so it can't be overpaid. Monthly ones recur, so advance payments are fine.
+      if (a.schedule === 'PERIOD') {
+        const remaining = a.targetAmount - (await paidFor(tx, data.commitmentId, data.memberId))
         if (amount > remaining) {
           fail(
             remaining <= 0
-              ? 'This commitment is already fully paid. Record extra giving as an Offering.'
-              : `That is more than the remaining ${formatPHP(remaining)}. Record the extra as an Offering.`,
+              ? 'This commitment is already fully paid.'
+              : `That is more than the remaining ${formatPHP(remaining)} for this commitment.`,
           )
         }
-      } else if (data.commitmentId) {
-        fail('Tithes and offerings are not tied to a commitment.')
       }
 
       const [entry] = await tx
@@ -105,11 +108,12 @@ export const recordGiftFn = createServerFn({ method: 'POST' })
         .values({
           memberId: data.memberId,
           commitmentId: data.commitmentId,
-          fund: data.fund,
+          fund: a.type,
           kind: 'PAYMENT',
           amount,
           method: data.method,
           reference: data.reference || null,
+          givenTo: data.givenTo || null,
           note: data.note || null,
           receivedOn: data.receivedOn,
           idempotencyKey: data.idempotencyKey,
@@ -123,9 +127,98 @@ export const recordGiftFn = createServerFn({ method: 'POST' })
         action: 'ledger.gift_recorded',
         targetType: 'ledger_entry',
         targetId: entry.id,
-        metadata: { memberId: data.memberId, fund: data.fund, commitmentId: data.commitmentId, amount, method: data.method },
+        metadata: { memberId: data.memberId, commitment: a.name, amount, method: data.method, givenTo: data.givenTo || null },
       })
       return { id: entry.id, duplicate: false as const }
+    })
+  })
+
+/* --------------- general tithes and offerings, per service --------------- */
+
+const serviceGivingSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    service: z.enum(['SUNDAY', 'WEDNESDAY']),
+    receivedOn: ymdSchema,
+    tithes: optionalAmountTextSchema,
+    offerings: optionalAmountTextSchema,
+    note: z.string().trim().max(300).optional(),
+  })
+  .refine((v) => (parseAmountToCentavos(v.tithes) ?? 0) + (parseAmountToCentavos(v.offerings) ?? 0) > 0, {
+    path: ['tithes'],
+    message: 'Enter an amount for tithes, offerings, or both',
+  })
+
+/** Tithes and offerings belong to the church, not to a member: one row each, tagged with the service. */
+export const recordServiceGivingFn = createServerFn({ method: 'POST' })
+  .middleware([adminOnly])
+  .validator(serviceGivingSchema)
+  .handler(async ({ data, context }) => {
+    if (data.receivedOn > tomorrow()) fail('The service date cannot be in the future.')
+    const parts = [
+      { fund: 'TITHE' as const, amount: parseAmountToCentavos(data.tithes) ?? 0 },
+      { fund: 'OFFERING' as const, amount: parseAmountToCentavos(data.offerings) ?? 0 },
+    ].filter((p) => p.amount > 0)
+
+    return db.transaction(async (tx) => {
+      if (await findByKey(tx, `${data.idempotencyKey}:${parts[0]!.fund}`)) return { duplicate: true as const }
+
+      for (const p of parts) {
+        // Stops the classic mistake: entering the same service twice.
+        const [already] = await tx
+          .select({ id: ledgerEntries.id })
+          .from(ledgerEntries)
+          .where(
+            and(
+              eq(ledgerEntries.fund, p.fund),
+              eq(ledgerEntries.service, data.service),
+              eq(ledgerEntries.receivedOn, data.receivedOn),
+              eq(ledgerEntries.kind, 'PAYMENT'),
+              sql`not exists (select 1 from ledger_entries r where r.reverses_entry_id = ${ledgerEntries.id})`,
+            ),
+          )
+          .limit(1)
+        if (already) {
+          fail(
+            `${p.fund === 'TITHE' ? 'Tithes' : 'Offerings'} for that service were already recorded. If that entry was wrong, reverse it first.`,
+          )
+        }
+      }
+
+      const ids: string[] = []
+      for (const p of parts) {
+        const [entry] = await tx
+          .insert(ledgerEntries)
+          .values({
+            memberId: null,
+            commitmentId: null,
+            fund: p.fund,
+            kind: 'PAYMENT',
+            amount: p.amount,
+            service: data.service,
+            note: data.note || null,
+            receivedOn: data.receivedOn,
+            idempotencyKey: `${data.idempotencyKey}:${p.fund}`,
+            recordedBy: context.user.id,
+          })
+          .returning({ id: ledgerEntries.id })
+        if (!entry) fail('Could not save the entry.')
+        ids.push(entry.id)
+      }
+
+      await writeAudit(tx, {
+        actorId: context.user.id,
+        action: 'ledger.service_giving_recorded',
+        targetType: 'ledger_entry',
+        targetId: ids[0],
+        metadata: {
+          service: data.service,
+          receivedOn: data.receivedOn,
+          tithes: parts.find((p) => p.fund === 'TITHE')?.amount ?? 0,
+          offerings: parts.find((p) => p.fund === 'OFFERING')?.amount ?? 0,
+        },
+      })
+      return { duplicate: false as const }
     })
   })
 
@@ -134,6 +227,7 @@ export const recordGiftFn = createServerFn({ method: 'POST' })
 const adjustSchema = z.object({
   idempotencyKey: idempotencyKeySchema,
   commitmentId: uuidSchema,
+  memberId: z.string().min(1),
   amount: signedAmountTextSchema,
   note: z.string().trim().min(5, 'Explain the reason (at least 5 characters)').max(300),
 })
@@ -149,17 +243,17 @@ export const adjustBalanceFn = createServerFn({ method: 'POST' })
       const dup = await findByKey(tx, data.idempotencyKey)
       if (dup) return { id: dup.id, duplicate: true as const }
 
-      const c = await lockCommitment(tx, data.commitmentId)
-      if (!c) fail('We could not find that commitment.')
-      const paid = await paidFor(tx, c.id)
+      const a = await lockAssignment(tx, data.commitmentId, data.memberId)
+      if (!a) fail('That commitment is not assigned to this member.')
+      const paid = await paidFor(tx, data.commitmentId, data.memberId)
       if (paid + amount < 0) fail(`That would make the amount paid negative (currently ${formatPHP(paid)}).`)
 
       const [entry] = await tx
         .insert(ledgerEntries)
         .values({
-          memberId: c.memberId,
-          commitmentId: c.id,
-          fund: c.fund,
+          memberId: data.memberId,
+          commitmentId: data.commitmentId,
+          fund: a.type,
           kind: 'ADJUSTMENT',
           amount,
           note: data.note,
@@ -175,7 +269,7 @@ export const adjustBalanceFn = createServerFn({ method: 'POST' })
         action: 'ledger.balance_adjusted',
         targetType: 'ledger_entry',
         targetId: entry.id,
-        metadata: { memberId: c.memberId, commitmentId: c.id, amount, reason: data.note },
+        metadata: { memberId: data.memberId, commitment: a.name, amount, reason: data.note },
       })
       return { id: entry.id, duplicate: false as const }
     })
@@ -200,7 +294,7 @@ export const reverseEntryFn = createServerFn({ method: 'POST' })
 
       const [orig] = await tx.select().from(ledgerEntries).where(eq(ledgerEntries.id, data.entryId))
       if (!orig) fail('We could not find that ledger entry.')
-      if (orig.kind === 'REVERSAL') fail('A reversal cannot be reversed. Record a new gift instead.')
+      if (orig.kind === 'REVERSAL') fail('A reversal cannot be reversed. Record a new entry instead.')
 
       const [already] = await tx
         .select({ id: ledgerEntries.id })
@@ -208,10 +302,9 @@ export const reverseEntryFn = createServerFn({ method: 'POST' })
         .where(eq(ledgerEntries.reversesEntryId, orig.id))
       if (already) fail('This entry has already been reversed.')
 
-      if (orig.commitmentId) {
-        const c = await lockCommitment(tx, orig.commitmentId)
-        if (!c) fail('We could not find that commitment.')
-        const paid = await paidFor(tx, c.id)
+      if (orig.commitmentId && orig.memberId) {
+        await lockAssignment(tx, orig.commitmentId, orig.memberId)
+        const paid = await paidFor(tx, orig.commitmentId, orig.memberId)
         if (paid - orig.amount < 0) fail('Reversing this would make the amount paid negative.')
       }
 
@@ -223,6 +316,7 @@ export const reverseEntryFn = createServerFn({ method: 'POST' })
           fund: orig.fund,
           kind: 'REVERSAL',
           amount: -orig.amount,
+          service: orig.service,
           note: data.note,
           receivedOn: today(),
           reversesEntryId: orig.id,
@@ -245,18 +339,14 @@ export const reverseEntryFn = createServerFn({ method: 'POST' })
 
 /* ------------------------------- reading ------------------------------- */
 
-const pageSchema = z.object({
-  page: z.number().int().min(0).max(10_000),
-  fund: z.enum(FUNDS).optional(),
-})
-
 export const myHistoryFn = createServerFn({ method: 'GET' })
   .middleware([memberOnly])
-  .validator(pageSchema)
+  .validator(z.object({ page: z.number().int().min(0).max(10_000), fund: z.enum(COMMITMENT_TYPES).optional() }))
   .handler(async ({ data, context }) => {
+    // Only this member's own rows. General tithes/offerings have no member, so they can never appear here.
     const where = and(eq(ledgerEntries.memberId, context.user.id), data.fund ? eq(ledgerEntries.fund, data.fund) : undefined)
     const rows = await db
-      .select({ ...publicEntryColumns, commitmentTitle: commitments.title })
+      .select({ ...publicEntryColumns, commitmentTitle: commitments.name })
       .from(ledgerEntries)
       .leftJoin(commitments, eq(commitments.id, ledgerEntries.commitmentId))
       .where(where)
@@ -271,22 +361,20 @@ export const myHistoryFn = createServerFn({ method: 'GET' })
 
 export const adminLedgerFn = createServerFn({ method: 'GET' })
   .middleware([adminOnly])
-  .validator(z.object({ page: z.number().int().min(0).max(10_000), memberId: z.string().min(1).optional() }))
+  .validator(z.object({ page: z.number().int().min(0).max(10_000) }))
   .handler(async ({ data }) => {
     const reversed = sql<boolean>`exists (select 1 from ledger_entries r where r.reverses_entry_id = ${ledgerEntries.id})`
     const rows = await db
       .select({
         ...publicEntryColumns,
-        memberId: ledgerEntries.memberId,
+        service: ledgerEntries.service,
         memberName: user.name,
-        username: user.username,
-        commitmentTitle: commitments.title,
+        commitmentTitle: commitments.name,
         reversed,
       })
       .from(ledgerEntries)
-      .innerJoin(user, eq(user.id, ledgerEntries.memberId))
+      .leftJoin(user, eq(user.id, ledgerEntries.memberId))
       .leftJoin(commitments, eq(commitments.id, ledgerEntries.commitmentId))
-      .where(data.memberId ? eq(ledgerEntries.memberId, data.memberId) : undefined)
       .orderBy(desc(ledgerEntries.createdAt))
       .limit(PAGE_SIZE + 1)
       .offset(data.page * PAGE_SIZE)

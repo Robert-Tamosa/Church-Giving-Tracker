@@ -1,9 +1,11 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
+import { CommitmentProgress } from '~/components/commitment-progress'
 import { EntriesTable } from '~/components/entries-table'
-import { Amount, Badge, Empty, Progress } from '~/components/ui'
+import { Badge, Empty } from '~/components/ui'
 import { FUND_LABELS } from '~/lib/money'
 import { commitmentQuery } from '~/lib/queries'
+import { periodText } from '~/lib/schedule'
 
 export const Route = createFileRoute('/_member/commitments/$id')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(commitmentQuery(params.id)),
@@ -13,39 +15,22 @@ export const Route = createFileRoute('/_member/commitments/$id')({
 function CommitmentDetail() {
   const { id } = Route.useParams()
   const { data: c } = useSuspenseQuery(commitmentQuery(id))
-  const done = c.remaining <= 0
+  const done = c.schedule === 'PERIOD' && c.remaining !== null && c.remaining <= 0
   return (
     <div className="space-y-6">
       <Link to="/dashboard" className="text-sm font-semibold text-pine underline">
         All commitments
       </Link>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-3xl">{c.title}</h1>
-        <Badge tone={done ? 'pine' : 'neutral'}>{done ? 'Fulfilled' : FUND_LABELS[c.fund]}</Badge>
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-3xl">{c.name}</h1>
+          <Badge tone={done ? 'pine' : 'neutral'}>{done ? 'Fulfilled' : FUND_LABELS[c.type]}</Badge>
+        </div>
+        <p className="mt-1 text-sm text-mute">{periodText(c)}</p>
       </div>
 
-      <div className="space-y-3 rounded-lg border border-line bg-surface p-5">
-        <Progress paid={c.paid} target={c.targetAmount} />
-        <dl className="grid grid-cols-3 gap-4 text-sm">
-          <div>
-            <dt className="text-mute">Target</dt>
-            <dd className="font-serif text-xl">
-              <Amount centavos={c.targetAmount} />
-            </dd>
-          </div>
-          <div>
-            <dt className="text-mute">Paid</dt>
-            <dd className="font-serif text-xl">
-              <Amount centavos={c.paid} />
-            </dd>
-          </div>
-          <div>
-            <dt className="text-mute">Remaining</dt>
-            <dd className="font-serif text-xl">
-              <Amount centavos={Math.max(c.remaining, 0)} />
-            </dd>
-          </div>
-        </dl>
+      <div className="rounded-lg border border-line bg-surface p-5 pt-0">
+        <CommitmentProgress schedule={c.schedule} targetAmount={c.targetAmount} paid={c.paid} monthPaid={c.monthPaid} />
       </div>
 
       <section className="space-y-3">

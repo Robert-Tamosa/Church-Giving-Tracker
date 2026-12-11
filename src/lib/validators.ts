@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { parseAmountToCentavos } from './money'
+import { COMMITMENT_TYPES, parseAmountToCentavos } from './money'
+import { isRealYmd } from './schedule'
 
 /** Shared by the browser form and the server (never trust only one side). */
 export const usernameSchema = z
@@ -62,3 +63,38 @@ export const signedAmountTextSchema = z.string().refine((v) => {
 
 export const idempotencyKeySchema = z.string().uuid()
 export const uuidSchema = z.string().uuid()
+
+/** Tithes/offerings fields: blank means "none". */
+export const optionalAmountTextSchema = z.string().refine((v) => {
+  if (v.trim() === '') return true
+  const c = parseAmountToCentavos(v)
+  return c !== null && c > 0 && c <= MAX_CENTAVOS
+}, 'Enter an amount like 1500 or 1500.50, or leave it blank')
+
+export const ymdSchema = z.string().refine(isRealYmd, 'Choose a valid date')
+
+/** Step 1 of the commitment flow: what it is, when it runs, who it is for. Amounts come later, per member. */
+export const createCommitmentSchema = z
+  .object({
+    type: z.enum(COMMITMENT_TYPES),
+    name: z.string().trim().max(80, 'Keep the name under 80 characters'),
+    schedule: z.enum(['MONTHLY', 'PERIOD']),
+    startDate: ymdSchema,
+    endDate: ymdSchema.nullable(),
+    scope: z.enum(['ALL', 'SELECTED']),
+    memberIds: z.array(z.string().min(1)).max(500),
+  })
+  .superRefine((v, ctx) => {
+    if (v.type === 'OTHERS' && v.name.length < 2) {
+      ctx.addIssue({ code: 'custom', path: ['name'], message: 'Name is required when the type is Others' })
+    }
+    if (v.schedule === 'PERIOD' && !v.endDate) {
+      ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'Choose an end date' })
+    }
+    if (v.endDate && v.endDate < v.startDate) {
+      ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'End date must be on or after the start date' })
+    }
+    if (v.scope === 'SELECTED' && v.memberIds.length === 0) {
+      ctx.addIssue({ code: 'custom', path: ['memberIds'], message: 'Choose at least one member' })
+    }
+  })

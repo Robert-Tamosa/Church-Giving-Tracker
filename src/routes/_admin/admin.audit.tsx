@@ -20,12 +20,16 @@ const ACTIONS: Record<string, string> = {
   'member.rejected': 'Declined a signup',
   'member.pending': 'Reopened a signup',
   'member.password_reset': 'Reset a member password',
-  'commitment.assigned': 'Assigned a commitment',
+  'commitment.created': 'Created a commitment',
+  'commitment.members_added': 'Added members to a commitment',
+  'commitment.amount_set': 'Set a member amount',
+  'commitment.amount_changed': 'Changed a member amount',
+  'ledger.service_giving_recorded': 'Recorded service tithes/offerings',
   'ledger.gift_recorded': 'Recorded a gift',
   'ledger.balance_adjusted': 'Adjusted a balance',
   'ledger.entry_reversed': 'Reversed an entry',
 }
-const MONEY_KEYS = new Set(['amount', 'targetAmount'])
+const MONEY_KEYS = new Set(['amount', 'from', 'to', 'tithes', 'offerings'])
 
 function describe(meta: Record<string, string | number | boolean | null>) {
   return Object.entries(meta)

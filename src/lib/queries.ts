@@ -1,8 +1,8 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { MemberStatus } from './validators'
-import type { Fund } from './money'
+import type { CommitmentType } from './money'
 import { auditLogFn } from '../server/fns/audit'
-import { adminCommitmentsFn, commitmentDetailFn, memberOptionsFn, myCommitmentsFn } from '../server/fns/commitments'
+import { adminCommitmentsFn, commitmentAssignmentsFn, commitmentDetailFn, memberOptionsFn, myCommitmentsFn } from '../server/fns/commitments'
 import { adminLedgerFn, myHistoryFn } from '../server/fns/ledger'
 import { listMembersFn, memberCountsFn } from '../server/fns/members'
 import { getSessionFn } from '../server/fns/session'
@@ -20,7 +20,7 @@ export const myCommitmentsQuery = queryOptions({
 })
 export const commitmentQuery = (id: string) =>
   queryOptions({ queryKey: ['me', 'commitment', id], queryFn: () => commitmentDetailFn({ data: { id } }) })
-export const historyQuery = (page: number, fund?: Fund) =>
+export const historyQuery = (page: number, fund?: CommitmentType) =>
   queryOptions({ queryKey: ['me', 'history', page, fund ?? 'ALL'], queryFn: () => myHistoryFn({ data: { page, fund } }) })
 
 // ---- treasurer ----
@@ -31,6 +31,11 @@ export const adminCommitmentsQuery = queryOptions({
   queryKey: ['admin', 'commitments'],
   queryFn: () => adminCommitmentsFn(),
 })
+export const commitmentAssignmentsQuery = (commitmentId: string) =>
+  queryOptions({
+    queryKey: ['admin', 'commitment-assignments', commitmentId],
+    queryFn: () => commitmentAssignmentsFn({ data: { commitmentId } }),
+  })
 export const memberOptionsQuery = queryOptions({ queryKey: ['admin', 'member-options'], queryFn: () => memberOptionsFn() })
 export const adminLedgerQuery = (page: number) =>
   queryOptions({ queryKey: ['admin', 'ledger', page], queryFn: () => adminLedgerFn({ data: { page } }) })

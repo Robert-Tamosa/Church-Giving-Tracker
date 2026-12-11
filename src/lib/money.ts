@@ -18,16 +18,22 @@ export function parseAmountToCentavos(input: string, opts: { allowNegative?: boo
 }
 
 export const FUND_LABELS = {
-  TITHE: 'Tithe',
-  OFFERING: 'Offering',
-  FOREIGN_MISSIONS: 'Foreign Missions',
+  TITHE: 'Tithes',
+  OFFERING: 'Offerings',
   BUILDING_FUND: 'Building Fund',
+  FOREIGN_MISSIONS: 'Foreign Missions',
   LOCAL_MISSIONS: 'Local Missions',
-  MISSIONS_CONFERENECE: 'Missions Conference',
+  MISSIONS_CONFERENCE: 'Missions Conference',
+  OTHERS: 'Others',
 } as const
 export type Fund = keyof typeof FUND_LABELS
-export const COMMITMENT_FUNDS = ['BUILDING_FUND', 'FOREIGN_MISSIONS', 'LOCAL_MISSIONS', 'MISSIONS_CONFERENECE'  ] as const
-export const GENERAL_FUNDS = ['TITHE', 'OFFERING'] as const
+
+/** What a commitment can be for. "Others" needs a custom name. */
+export const COMMITMENT_TYPES = ['BUILDING_FUND', 'FOREIGN_MISSIONS', 'LOCAL_MISSIONS', 'MISSIONS_CONFERENCE', 'OTHERS'] as const
+export type CommitmentType = (typeof COMMITMENT_TYPES)[number]
+
+export const SERVICE_LABELS = { SUNDAY: 'Sunday Service', WEDNESDAY: 'Wednesday Service' } as const
+export type Service = keyof typeof SERVICE_LABELS
 
 export const METHOD_LABELS = {
   CASH: 'Cash',

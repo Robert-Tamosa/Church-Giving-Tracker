@@ -3,13 +3,12 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { EntriesTable } from '~/components/entries-table'
 import { Empty, inputClass, Pager } from '~/components/ui'
-import { FUND_LABELS, type Fund } from '~/lib/money'
+import { COMMITMENT_TYPES, FUND_LABELS, type CommitmentType } from '~/lib/money'
 import { historyQuery } from '~/lib/queries'
 
-const FUNDS = Object.keys(FUND_LABELS) as [Fund, ...Fund[]]
 const searchSchema = z.object({
   page: z.number().int().min(0).default(0).catch(0),
-  fund: z.enum(FUNDS).optional().catch(undefined),
+  fund: z.enum(COMMITMENT_TYPES).optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_member/history')({
@@ -28,17 +27,17 @@ function History() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl">Giving history</h1>
-          <p className="mt-1 text-sm text-mute">Tithes, offerings and commitment payments, newest first.</p>
+          <p className="mt-1 text-sm text-mute">Payments toward your commitments, newest first.</p>
         </div>
         <label className="text-sm">
           <span className="mb-1 block font-medium">Show</span>
           <select
             className={inputClass}
             value={fund ?? ''}
-            onChange={(e) => navigate({ search: { page: 0, fund: (e.target.value || undefined) as Fund | undefined } })}
+            onChange={(e) => navigate({ search: { page: 0, fund: (e.target.value || undefined) as CommitmentType | undefined } })}
           >
-            <option value="">Everything</option>
-            {FUNDS.map((f) => (
+            <option value="">All commitments</option>
+            {COMMITMENT_TYPES.map((f) => (
               <option key={f} value={f}>
                 {FUND_LABELS[f]}
               </option>
