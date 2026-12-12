@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
+import { History, LayoutDashboard, UserRound } from 'lucide-react'
 import { Shell } from '~/components/shell'
 import { loadSession } from '~/lib/session'
 
@@ -20,9 +21,9 @@ function MemberLayout() {
     <Shell
       user={user}
       nav={[
-        { to: '/dashboard', label: 'My commitments' },
-        { to: '/history', label: 'Giving history' },
-        { to: '/account', label: 'Account' },
+        { to: '/dashboard', label: 'My commitments', icon: LayoutDashboard },
+        { to: '/history', label: 'Giving history', icon: History },
+        { to: '/account', label: 'Account', icon: UserRound },
       ]}
     >
       <Outlet />

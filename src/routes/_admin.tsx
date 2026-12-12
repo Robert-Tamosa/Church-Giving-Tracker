@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
+import { ClipboardList, Receipt, ScrollText, Users } from 'lucide-react'
 import { Shell } from '~/components/shell'
 import { memberCountsQuery } from '~/lib/queries'
 import { homeFor, loadSession } from '~/lib/session'
@@ -22,10 +23,10 @@ function AdminLayout() {
     <Shell
       user={user}
       nav={[
-        { to: '/admin/members', label: 'Members', badge: counts?.PENDING },
-        { to: '/admin/commitments', label: 'Commitments' },
-        { to: '/admin/ledger', label: 'Gifts & ledger' },
-        { to: '/admin/audit', label: 'Audit log' },
+        { to: '/admin/members', label: 'Members', icon: Users, badge: counts?.PENDING },
+        { to: '/admin/commitments', label: 'Commitments', icon: ClipboardList },
+        { to: '/admin/ledger', label: 'Gifts & ledger', icon: Receipt },
+        { to: '/admin/audit', label: 'Audit log', icon: ScrollText },
       ]}
     >
       <Outlet />
