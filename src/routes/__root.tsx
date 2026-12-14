@@ -8,10 +8,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'Church Giving Portal' },
+      { title: 'Church Giving Tracker' },
+      { image: 'https://giving.trinitychurch.ph/og-image.png' },
       { name: 'robots', content: 'noindex, nofollow' }, // private portal
+      { property: 'og:title', content: 'Church Giving Tracker' },
+      { property: 'og:description', content: 'Member giving and commitments portal.' },
+      { property: 'og:type', content: 'website' },
+      { property: 'og:image', content: 'https://baptistbiblechurch.vercel.app/church-logo.png' },
+      { name: 'twitter:card', content: 'summary' },
     ],
     links: [
+      { rel: 'icon', type: 'image/png', href: '/church-logo.png' },
       { rel: 'stylesheet', href: appCss },
       { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
       { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },

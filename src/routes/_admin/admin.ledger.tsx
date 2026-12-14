@@ -72,7 +72,7 @@ function Ledger() {
       {notice && <Notice tone="success">{notice}</Notice>}
 
       <Card className="space-y-5 p-6">
-        <div role="tablist" aria-label="Entry type" className="flex flex-wrap gap-1 border-b border-line">
+        <div role="tablist" aria-label="Entry type" className="flex flex-row gap-1 border-b border-line">
           {MODES.map(([m, label]) => (
             <button
               key={m}
@@ -100,7 +100,7 @@ function Ledger() {
         ) : (
           <>
             <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-              <table className="w-full min-w-[48rem] text-left text-sm">
+              <table className="w-full min-w-3xl text-left text-sm">
                 <thead className="border-b border-line text-mute">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">Entered</th>
@@ -462,7 +462,6 @@ function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
     if (!v.memberId) errs.memberId = 'Choose a member'
     if (!v.commitmentId) errs.commitmentId = 'Choose a commitment'
     if (centavos === 0) errs.amount = 'Enter a non-zero amount like 200 or -200'
-    if (v.note.trim().length < 5) errs.note = 'Explain the reason (at least 5 characters)'
     setErrors(errs)
     if (Object.keys(errs).length === 0) setConfirming(true)
   }
@@ -470,7 +469,7 @@ function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-mute">
-        Use this to correct an amount paid, for example a payment received before this portal existed. Use a minus sign to reduce it.
+        Use this to correct an amount paid, for example a payment received before this system existed. Use a minus sign to reduce it.
         To undo a specific entry, use Reverse below instead.
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -500,9 +499,6 @@ function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
         </Field>
         <Field label="Adjustment (₱)" error={errors.amount} hint="Positive adds to the amount paid. Negative reduces it.">
           {(p) => <input {...p} className={inputClass} inputMode="decimal" value={v.amount} onChange={(e) => setV((s) => ({ ...s, amount: e.target.value }))} />}
-        </Field>
-        <Field label="Reason" error={errors.note} hint="Saved with the entry and visible to the member.">
-          {(p) => <input {...p} className={inputClass} maxLength={300} value={v.note} onChange={(e) => setV((s) => ({ ...s, note: e.target.value }))} />}
         </Field>
       </div>
       <Button onClick={review}>Review adjustment</Button>

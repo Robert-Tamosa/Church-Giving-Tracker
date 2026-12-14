@@ -36,7 +36,7 @@ function SidebarContent({
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-5 py-5">
         <Link to="/" onClick={onNavigate} className="font-serif text-xl leading-tight">
-          Church Giving Portal
+          Church Giving Tracker
         </Link>
         {onClose && (
           <button
