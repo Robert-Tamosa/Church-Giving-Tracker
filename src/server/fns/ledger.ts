@@ -2,7 +2,9 @@ import { createServerFn } from '@tanstack/react-start'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { fail } from '../../lib/errors'
+import { todayYmd } from '../../lib/format'
 import { COMMITMENT_TYPES, formatPHP, parseAmountToCentavos } from '../../lib/money'
+import { monthBounds } from '../../lib/schedule'
 import {
   amountTextSchema,
   idempotencyKeySchema,
@@ -19,7 +21,7 @@ import { adminOnly, memberOnly } from '../guards'
 import { publicEntryColumns } from './commitments'
 
 const PAGE_SIZE = 25
-const today = () => new Date().toISOString().slice(0, 10)
+const today = todayYmd // Manila calendar date, same as the forms and the monthly totals
 const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
 
 /** Locks one member's slice of a commitment so two simultaneous postings cannot both pass the balance check. */
@@ -43,6 +45,22 @@ async function paidFor(tx: Tx, commitmentId: string, memberId: string) {
     .select({ paid: sql<number>`coalesce(sum(${ledgerEntries.amount}), 0)`.mapWith(Number) })
     .from(ledgerEntries)
     .where(and(eq(ledgerEntries.commitmentId, commitmentId), eq(ledgerEntries.memberId, memberId)))
+  return row?.paid ?? 0
+}
+
+/** What was paid in the current calendar month (Manila), for monthly commitments. */
+async function paidThisMonth(tx: Tx, commitmentId: string, memberId: string) {
+  const m = monthBounds(todayYmd())
+  const [row] = await tx
+    .select({ paid: sql<number>`coalesce(sum(${ledgerEntries.amount}), 0)`.mapWith(Number) })
+    .from(ledgerEntries)
+    .where(
+      and(
+        eq(ledgerEntries.commitmentId, commitmentId),
+        eq(ledgerEntries.memberId, memberId),
+        sql`${ledgerEntries.receivedOn} >= ${m.start}::date and ${ledgerEntries.receivedOn} < ${m.next}::date`,
+      ),
+    )
   return row?.paid ?? 0
 }
 
@@ -245,7 +263,22 @@ export const adjustBalanceFn = createServerFn({ method: 'POST' })
 
       const a = await lockAssignment(tx, data.commitmentId, data.memberId)
       if (!a) fail('That commitment is not assigned to this member.')
+      if (a.targetAmount === null) fail("Set this member's amount on the Commitments page first.")
       const paid = await paidFor(tx, data.commitmentId, data.memberId)
+
+      // Once a commitment is paid in full it is closed to adjustments, and an adjustment can never push it past
+      // what is owed. (Monthly commitments recur, so "owed" means what is still due this month.)
+      const monthly = a.schedule === 'MONTHLY'
+      const room = monthly
+        ? a.targetAmount - (await paidThisMonth(tx, data.commitmentId, data.memberId))
+        : a.targetAmount - paid
+      if (room <= 0) {
+        fail(
+          `${monthly ? 'This month is already paid in full' : 'This commitment is already paid in full'}, so it can no longer be adjusted. ` +
+            'If a payment was recorded by mistake, reverse that entry instead.',
+        )
+      }
+      if (amount > room) fail(`That is more than the ${formatPHP(room)} ${monthly ? 'still due this month' : 'remaining balance'}.`)
       if (paid + amount < 0) fail(`That would make the amount paid negative (currently ${formatPHP(paid)}).`)
 
       const [entry] = await tx
@@ -303,9 +336,12 @@ export const reverseEntryFn = createServerFn({ method: 'POST' })
       if (already) fail('This entry has already been reversed.')
 
       if (orig.commitmentId && orig.memberId) {
-        await lockAssignment(tx, orig.commitmentId, orig.memberId)
+        const a = await lockAssignment(tx, orig.commitmentId, orig.memberId)
         const paid = await paidFor(tx, orig.commitmentId, orig.memberId)
         if (paid - orig.amount < 0) fail('Reversing this would make the amount paid negative.')
+        if (a?.schedule === 'PERIOD' && a.targetAmount !== null && paid - orig.amount > a.targetAmount) {
+          fail('Reversing this would put the amount paid above what this commitment asks for.')
+        }
       }
 
       const [entry] = await tx

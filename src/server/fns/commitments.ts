@@ -174,6 +174,7 @@ export const memberOptionsFn = createServerFn({ method: 'GET' })
         schedule: commitments.schedule,
         targetAmount: commitmentMembers.targetAmount,
         paid: paidSql,
+        monthPaid: monthPaidSql(monthBounds(todayYmd())),
       })
       .from(commitmentMembers)
       .innerJoin(commitments, eq(commitments.id, commitmentMembers.commitmentId))
@@ -181,7 +182,16 @@ export const memberOptionsFn = createServerFn({ method: 'GET' })
       .where(sql`${commitmentMembers.targetAmount} is not null`)
       .groupBy(commitments.id, commitmentMembers.commitmentId, commitmentMembers.memberId)
       .orderBy(desc(commitments.createdAt))
-    type Opt = { id: string; name: string; type: string; schedule: 'MONTHLY' | 'PERIOD'; remaining: number | null }
+    type Opt = {
+      id: string
+      name: string
+      type: string
+      schedule: 'MONTHLY' | 'PERIOD'
+      targetAmount: number
+      paid: number
+      monthPaid: number
+      remaining: number | null
+    }
     const byMember = new Map<string, Opt[]>()
     for (const r of rows) {
       const list = byMember.get(r.memberId) ?? []
@@ -190,6 +200,9 @@ export const memberOptionsFn = createServerFn({ method: 'GET' })
         name: r.name,
         type: r.type,
         schedule: r.schedule,
+        targetAmount: r.targetAmount ?? 0,
+        paid: r.paid,
+        monthPaid: r.monthPaid,
         remaining: r.schedule === 'PERIOD' && r.targetAmount !== null ? r.targetAmount - r.paid : null,
       })
       byMember.set(r.memberId, list)

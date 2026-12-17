@@ -72,7 +72,7 @@ function Ledger() {
       {notice && <Notice tone="success">{notice}</Notice>}
 
       <Card className="space-y-5 p-6">
-        <div role="tablist" aria-label="Entry type" className="flex flex-row gap-1 border-b border-line">
+        <div role="tablist" aria-label="Entry type" className="flex flex-wrap gap-1 border-b border-line">
           {MODES.map(([m, label]) => (
             <button
               key={m}
@@ -446,6 +446,37 @@ function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
   const member = members.find((m) => m.id === v.memberId)
   const chosen = member?.commitments.find((c) => c.id === v.commitmentId)
   const centavos = parseAmountToCentavos(v.amount, { allowNegative: true }) ?? 0
+  /** How much can still be added: what is left in total, or for monthly ones, what is still due this month. */
+  const room = chosen ? (chosen.schedule === 'MONTHLY' ? chosen.targetAmount - chosen.monthPaid : chosen.targetAmount - chosen.paid) : 0
+  const full = !!chosen && room <= 0
+
+  /** The member's current balance for this one commitment, plus what it becomes after the typed adjustment. */
+  function balanceRows(withAfter: boolean): Array<[string, string]> {
+    if (!chosen) return []
+    const adjusting = withAfter && centavos !== 0
+    if (chosen.schedule === 'MONTHLY') {
+      const due = (monthPaid: number) => formatPHP(Math.max(chosen.targetAmount - monthPaid, 0))
+      return [
+        ['Amount per month', formatPHP(chosen.targetAmount)],
+        ['Paid this month', formatPHP(chosen.monthPaid)],
+        ['Still due this month', due(chosen.monthPaid)],
+        ['Paid in total', formatPHP(chosen.paid)],
+        ...(adjusting
+          ? ([
+              ['Still due after adjustment', due(chosen.monthPaid + centavos)],
+              ['Paid in total after adjustment', formatPHP(chosen.paid + centavos)],
+            ] as Array<[string, string]>)
+          : []),
+      ]
+    }
+    const left = (paid: number) => formatPHP(Math.max(chosen.targetAmount - paid, 0))
+    return [
+      ['Target', formatPHP(chosen.targetAmount)],
+      ['Paid so far', formatPHP(chosen.paid)],
+      ['Remaining balance', left(chosen.paid)],
+      ...(adjusting ? ([['Remaining after adjustment', left(chosen.paid + centavos)]] as Array<[string, string]>) : []),
+    ]
+  }
 
   const mut = useMutation({
     mutationFn: adjustBalanceFn,
@@ -459,9 +490,11 @@ function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
 
   function review() {
     const errs: Record<string, string> = {}
-    if (!v.memberId) errs.memberId = 'Choose a member'
-    if (!v.commitmentId) errs.commitmentId = 'Choose a commitment'
+    if (full) return
     if (centavos === 0) errs.amount = 'Enter a non-zero amount like 200 or -200'
+    else if (chosen && centavos > room) errs.amount = `That is more than the ${formatPHP(room)} ${chosen.schedule === 'MONTHLY' ? 'still due this month' : 'remaining balance'}.`
+    else if (chosen && chosen.paid + centavos < 0) errs.amount = `That would make the amount paid negative (currently ${formatPHP(chosen.paid)}).`
+    if (v.note.trim().length < 5) errs.note = 'Explain the reason (at least 5 characters)'
     setErrors(errs)
     if (Object.keys(errs).length === 0) setConfirming(true)
   }
@@ -469,13 +502,21 @@ function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-mute">
-        Use this to correct an amount paid, for example a payment received before this system existed. Use a minus sign to reduce it.
-        To undo a specific entry, use Reverse below instead.
+        Use this to correct an amount paid, for example a payment received before this portal existed. To undo a specific entry, use Reverse below instead.
       </p>
+
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Member" error={errors.memberId}>
+        <Field label="Member">
           {(p) => (
-            <select {...p} className={inputClass} value={v.memberId} onChange={(e) => setV((s) => ({ ...s, memberId: e.target.value, commitmentId: '' }))}>
+            <select
+              {...p}
+              className={inputClass}
+              value={v.memberId}
+              onChange={(e) => {
+                setErrors({})
+                setV((s) => ({ ...s, memberId: e.target.value, commitmentId: '' }))
+              }}
+            >
               <option value="">Choose a member…</option>
               {members.filter((m) => m.commitments.length > 0).map((m) => (
                 <option key={m.id} value={m.id}>
@@ -485,23 +526,63 @@ function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
             </select>
           )}
         </Field>
-        <Field label="Commitment" error={errors.commitmentId}>
+        <Field label="Commitment">
           {(p) => (
-            <select {...p} className={inputClass} value={v.commitmentId} disabled={!member} onChange={(e) => setV((s) => ({ ...s, commitmentId: e.target.value }))}>
+            <select
+              {...p}
+              className={inputClass}
+              value={v.commitmentId}
+              disabled={!member}
+              onChange={(e) => {
+                setErrors({})
+                setV((s) => ({ ...s, commitmentId: e.target.value }))
+              }}
+            >
               <option value="">Choose a commitment…</option>
               {member?.commitments.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
+                  {(c.schedule === 'MONTHLY' ? c.targetAmount - c.monthPaid : c.targetAmount - c.paid) <= 0 ? ' (paid in full)' : ''}
                 </option>
               ))}
             </select>
           )}
         </Field>
-        <Field label="Adjustment (₱)" error={errors.amount} hint="Positive adds to the amount paid. Negative reduces it.">
-          {(p) => <input {...p} className={inputClass} inputMode="decimal" value={v.amount} onChange={(e) => setV((s) => ({ ...s, amount: e.target.value }))} />}
-        </Field>
       </div>
-      <Button onClick={review}>Review adjustment</Button>
+
+      {!chosen ? (
+        <p className="text-sm text-mute">Choose a member and a commitment to see their balance and adjust it.</p>
+      ) : (
+        <>
+          <section aria-label="Current balance" className="space-y-2">
+            <h3 className="text-sm font-medium">
+              {member?.name}'s balance for {chosen.name}
+            </h3>
+            <Summary rows={balanceRows(true)} />
+          </section>
+
+          {full ? (
+            <Notice tone="info">
+              {chosen.schedule === 'MONTHLY' ? 'This month is already paid in full' : 'This commitment is already paid in full'}, so it can no
+              longer be adjusted. If a payment was recorded by mistake, reverse that entry in Recent entries below.
+            </Notice>
+          ) : (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="Adjustment (₱)"
+                  error={errors.amount}
+                  hint={`You can add up to ${formatPHP(room)}${chosen.paid > 0 ? ` or reduce by up to ${formatPHP(chosen.paid)}` : ''}. Use a minus sign to reduce.`}
+                >
+                  {(p) => <input {...p} className={inputClass} inputMode="decimal" value={v.amount} onChange={(e) => setV((s) => ({ ...s, amount: e.target.value }))} />}
+                </Field>
+
+              </div>
+              <Button onClick={review}>Review adjustment</Button>
+            </>
+          )}
+        </>
+      )}
 
       <ConfirmDialog
         open={confirming}
@@ -520,6 +601,7 @@ function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
             ['Member', member?.name ?? ''],
             ['Commitment', chosen?.name ?? ''],
             ['Adjustment', formatPHP(centavos)],
+            ...balanceRows(true),
             ['Reason', v.note.trim()],
           ]}
         />
