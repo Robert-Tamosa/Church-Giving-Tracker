@@ -1,9 +1,9 @@
 import { createServerFn } from '@tanstack/react-start'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { fail } from '../../lib/errors'
 import { todayYmd } from '../../lib/format'
-import { COMMITMENT_TYPES, formatPHP, parseAmountToCentavos } from '../../lib/money'
+import { COMMITMENT_TYPES, formatPHP, parseAmountToCentavos, SERVICE_LABELS, SERVICES } from '../../lib/money'
 import { monthBounds } from '../../lib/schedule'
 import {
   amountTextSchema,
@@ -151,54 +151,85 @@ export const recordGiftFn = createServerFn({ method: 'POST' })
     })
   })
 
-/* --------------- general tithes and offerings, per service --------------- */
+/* ------------- tithes and offerings (member or anonymous) ------------- */
 
-const serviceGivingSchema = z
+const centsOf = (v: string) => (v.trim() === '' ? 0 : (parseAmountToCentavos(v) ?? 0))
+
+const tithesOfferingsSchema = z
   .object({
     idempotencyKey: idempotencyKeySchema,
-    service: z.enum(['SUNDAY', 'WEDNESDAY']),
+    /** null = general giving, e.g. dropped in anonymously. */
+    memberId: z.string().min(1).nullable(),
     receivedOn: ymdSchema,
-    tithes: optionalAmountTextSchema,
-    offerings: optionalAmountTextSchema,
     note: z.string().trim().max(300).optional(),
+    /** One line per service: Sunday morning + afternoon, or Wednesday, or a single line with no service. */
+    lines: z
+      .array(
+        z.object({
+          service: z.enum(SERVICES).nullable(),
+          tithes: optionalAmountTextSchema,
+          offerings: optionalAmountTextSchema,
+        }),
+      )
+      .min(1)
+      .max(2),
   })
-  .refine((v) => (parseAmountToCentavos(v.tithes) ?? 0) + (parseAmountToCentavos(v.offerings) ?? 0) > 0, {
-    path: ['tithes'],
-    message: 'Enter an amount for tithes, offerings, or both',
+  .superRefine((v, ctx) => {
+    const services = v.lines.map((l) => l.service)
+    if (new Set(services).size !== services.length || (v.lines.length > 1 && services.includes(null))) {
+      ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Each service can only be entered once' })
+    }
+    if (v.lines.reduce((sum, l) => sum + centsOf(l.tithes) + centsOf(l.offerings), 0) <= 0) {
+      ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Enter an amount for tithes, offerings, or both' })
+    }
   })
 
-/** Tithes and offerings belong to the church, not to a member: one row each, tagged with the service. */
-export const recordServiceGivingFn = createServerFn({ method: 'POST' })
+export const recordTithesOfferingsFn = createServerFn({ method: 'POST' })
   .middleware([adminOnly])
-  .validator(serviceGivingSchema)
+  .validator(tithesOfferingsSchema)
   .handler(async ({ data, context }) => {
-    if (data.receivedOn > tomorrow()) fail('The service date cannot be in the future.')
-    const parts = [
-      { fund: 'TITHE' as const, amount: parseAmountToCentavos(data.tithes) ?? 0 },
-      { fund: 'OFFERING' as const, amount: parseAmountToCentavos(data.offerings) ?? 0 },
-    ].filter((p) => p.amount > 0)
+    if (data.receivedOn > tomorrow()) fail('The date cannot be in the future.')
+    const parts = data.lines.flatMap((l) =>
+      [
+        { fund: 'TITHE' as const, amount: centsOf(l.tithes) },
+        { fund: 'OFFERING' as const, amount: centsOf(l.offerings) },
+      ]
+        .filter((p) => p.amount > 0)
+        .map((p) => ({ ...p, service: l.service })),
+    )
+    const keyOf = (p: (typeof parts)[number]) => `${data.idempotencyKey}:${p.service ?? 'NONE'}:${p.fund}`
 
     return db.transaction(async (tx) => {
-      if (await findByKey(tx, `${data.idempotencyKey}:${parts[0]!.fund}`)) return { duplicate: true as const }
+      if (await findByKey(tx, keyOf(parts[0]!))) return { duplicate: true as const }
+
+      let memberName: string | null = null
+      if (data.memberId) {
+        const [m] = await tx.select({ name: user.name, status: user.status, role: user.role }).from(user).where(eq(user.id, data.memberId))
+        if (!m || m.role !== 'member' || m.status !== 'VERIFIED') fail('Tithes and offerings can only be recorded for verified members.')
+        memberName = m.name
+      }
 
       for (const p of parts) {
-        // Stops the classic mistake: entering the same service twice.
+        if (!p.service) continue // with no service there is nothing to compare, so only the double-click guard applies
+        // Stops entering the same service twice (for the same member, or for general giving).
         const [already] = await tx
           .select({ id: ledgerEntries.id })
           .from(ledgerEntries)
           .where(
             and(
               eq(ledgerEntries.fund, p.fund),
-              eq(ledgerEntries.service, data.service),
+              eq(ledgerEntries.service, p.service),
               eq(ledgerEntries.receivedOn, data.receivedOn),
               eq(ledgerEntries.kind, 'PAYMENT'),
+              data.memberId ? eq(ledgerEntries.memberId, data.memberId) : isNull(ledgerEntries.memberId),
               sql`not exists (select 1 from ledger_entries r where r.reverses_entry_id = ${ledgerEntries.id})`,
             ),
           )
           .limit(1)
         if (already) {
           fail(
-            `${p.fund === 'TITHE' ? 'Tithes' : 'Offerings'} for that service were already recorded. If that entry was wrong, reverse it first.`,
+            `${memberName ?? 'General giving'} already has ${p.fund === 'TITHE' ? 'tithes' : 'offerings'} recorded for the ${SERVICE_LABELS[p.service].toLowerCase()} on ${data.receivedOn}. ` +
+              'If that entry was wrong, reverse it first; if there was more, enter one combined amount.',
           )
         }
       }
@@ -208,15 +239,15 @@ export const recordServiceGivingFn = createServerFn({ method: 'POST' })
         const [entry] = await tx
           .insert(ledgerEntries)
           .values({
-            memberId: null,
+            memberId: data.memberId,
             commitmentId: null,
             fund: p.fund,
             kind: 'PAYMENT',
             amount: p.amount,
-            service: data.service,
+            service: p.service,
             note: data.note || null,
             receivedOn: data.receivedOn,
-            idempotencyKey: `${data.idempotencyKey}:${p.fund}`,
+            idempotencyKey: keyOf(p),
             recordedBy: context.user.id,
           })
           .returning({ id: ledgerEntries.id })
@@ -226,14 +257,17 @@ export const recordServiceGivingFn = createServerFn({ method: 'POST' })
 
       await writeAudit(tx, {
         actorId: context.user.id,
-        action: 'ledger.service_giving_recorded',
+        action: 'ledger.tithes_offerings_recorded',
         targetType: 'ledger_entry',
         targetId: ids[0],
         metadata: {
-          service: data.service,
+          member: memberName,
+          memberId: data.memberId,
+          anonymous: data.memberId === null,
+          services: [...new Set(parts.map((p) => p.service ?? 'none'))].join(', '),
           receivedOn: data.receivedOn,
-          tithes: parts.find((p) => p.fund === 'TITHE')?.amount ?? 0,
-          offerings: parts.find((p) => p.fund === 'OFFERING')?.amount ?? 0,
+          tithes: parts.filter((p) => p.fund === 'TITHE').reduce((n, p) => n + p.amount, 0),
+          offerings: parts.filter((p) => p.fund === 'OFFERING').reduce((n, p) => n + p.amount, 0),
         },
       })
       return { duplicate: false as const }
@@ -380,7 +414,11 @@ export const myHistoryFn = createServerFn({ method: 'GET' })
   .validator(z.object({ page: z.number().int().min(0).max(10_000), fund: z.enum(COMMITMENT_TYPES).optional() }))
   .handler(async ({ data, context }) => {
     // Only this member's own rows. General tithes/offerings have no member, so they can never appear here.
-    const where = and(eq(ledgerEntries.memberId, context.user.id), data.fund ? eq(ledgerEntries.fund, data.fund) : undefined)
+    const where = and(
+      eq(ledgerEntries.memberId, context.user.id),
+      notInArray(ledgerEntries.fund, ['TITHE', 'OFFERING']), // tithes and offerings have their own page
+      data.fund ? eq(ledgerEntries.fund, data.fund) : undefined,
+    )
     const rows = await db
       .select({ ...publicEntryColumns, commitmentTitle: commitments.name })
       .from(ledgerEntries)
@@ -390,6 +428,34 @@ export const myHistoryFn = createServerFn({ method: 'GET' })
       .limit(PAGE_SIZE + 1)
       .offset(data.page * PAGE_SIZE)
     return {
+      rows: rows.slice(0, PAGE_SIZE).map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+      hasMore: rows.length > PAGE_SIZE,
+    }
+  })
+
+/** The member's own tithes and offerings, plus this year's totals. Includes the treasurer's note. */
+export const myTithesOfferingsFn = createServerFn({ method: 'GET' })
+  .middleware([memberOnly])
+  .validator(z.object({ page: z.number().int().min(0).max(10_000), fund: z.enum(['TITHE', 'OFFERING']).optional() }))
+  .handler(async ({ data, context }) => {
+    const mine = and(eq(ledgerEntries.memberId, context.user.id), inArray(ledgerEntries.fund, ['TITHE', 'OFFERING']))
+    const rows = await db
+      .select({ ...publicEntryColumns, service: ledgerEntries.service })
+      .from(ledgerEntries)
+      .where(and(mine, data.fund ? eq(ledgerEntries.fund, data.fund) : undefined))
+      .orderBy(desc(ledgerEntries.receivedOn), desc(ledgerEntries.createdAt))
+      .limit(PAGE_SIZE + 1)
+      .offset(data.page * PAGE_SIZE)
+
+    const year = todayYmd().slice(0, 4)
+    const sums = await db
+      .select({ fund: ledgerEntries.fund, total: sql<number>`coalesce(sum(${ledgerEntries.amount}), 0)`.mapWith(Number) })
+      .from(ledgerEntries)
+      .where(and(mine, sql`${ledgerEntries.receivedOn} >= ${`${year}-01-01`}::date`))
+      .groupBy(ledgerEntries.fund)
+    return {
+      year,
+      totals: { TITHE: sums.find((r) => r.fund === 'TITHE')?.total ?? 0, OFFERING: sums.find((r) => r.fund === 'OFFERING')?.total ?? 0 },
       rows: rows.slice(0, PAGE_SIZE).map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
       hasMore: rows.length > PAGE_SIZE,
     }

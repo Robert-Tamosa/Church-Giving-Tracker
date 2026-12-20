@@ -3,13 +3,14 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { useState } from 'react'
 import { z } from 'zod'
 import { kindLabel } from '~/components/entries-table'
+import { MemberCombobox, type PickedMember } from '~/components/member-combobox'
 import {
   Amount, Badge, Button, Card, ConfirmDialog, Empty, errorMessage, Field, inputClass, Notice, Pager, Summary,
 } from '~/components/ui'
 import { formatDateTime, formatDay, todayYmd } from '~/lib/format'
-import { formatPHP, FUND_LABELS, METHOD_LABELS, parseAmountToCentavos, SERVICE_LABELS, type Service } from '~/lib/money'
+import { formatPHP, FUND_LABELS, METHOD_LABELS, parseAmountToCentavos, SERVICE_LABELS, type SERVICES } from '~/lib/money'
 import { adminLedgerQuery, memberOptionsQuery } from '~/lib/queries'
-import { adjustBalanceFn, recordGiftFn, recordServiceGivingFn, reverseEntryFn } from '~/server/fns/ledger'
+import { adjustBalanceFn, recordGiftFn, recordTithesOfferingsFn, reverseEntryFn } from '~/server/fns/ledger'
 
 const searchSchema = z.object({ page: z.number().int().min(0).default(0).catch(0) })
 
@@ -89,7 +90,7 @@ function Ledger() {
           ))}
         </div>
         {mode === 'gift' && <GiftForm onDone={done} />}
-        {mode === 'service' && <ServiceForm onDone={done} />}
+        {mode === 'service' && <TithesForm onDone={done} />}
         {mode === 'adjust' && <AdjustForm onDone={done} />}
       </Card>
 
@@ -100,7 +101,7 @@ function Ledger() {
         ) : (
           <>
             <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-              <table className="w-full min-w-3xl text-left text-sm">
+              <table className="w-full min-w-[48rem] text-left text-sm">
                 <thead className="border-b border-line text-mute">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">Entered</th>
@@ -200,6 +201,7 @@ function GiftForm({ onDone }: { onDone: (text: string) => void }) {
     givenTo: '', reference: '', receivedOn: todayYmd(), note: '',
   })
   const [v, setV] = useState(blank)
+  const [picked, setPicked] = useState<PickedMember | null>(null)
   const [key, setKey] = useState(newKey) // same key until it succeeds, so a retry can't double-post
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [confirming, setConfirming] = useState(false)
@@ -214,6 +216,7 @@ function GiftForm({ onDone }: { onDone: (text: string) => void }) {
       setConfirming(false)
       onDone(r.duplicate ? 'That gift was already recorded.' : `Recorded ${formatPHP(centavos)} from ${member?.name}.`)
       setV(blank())
+      setPicked(null)
       setKey(newKey())
     },
   })
@@ -239,18 +242,14 @@ function GiftForm({ onDone }: { onDone: (text: string) => void }) {
   return (
     <div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Member" error={errors.memberId}>
-          {(p) => (
-            <select {...p} className={inputClass} value={v.memberId} onChange={set('memberId')}>
-              <option value="">Choose a member…</option>
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} (@{m.username})
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+        <MemberCombobox
+          value={picked}
+          error={errors.memberId}
+          onChange={(m) => {
+            setPicked(m)
+            setV((s) => ({ ...s, memberId: m?.id ?? '', commitmentId: '' }))
+          }}
+        />
         <Field label="Commitment" error={errors.commitmentId}>
           {(p) => (
             <select {...p} className={inputClass} value={v.commitmentId} onChange={set('commitmentId')} disabled={!member}>
@@ -335,71 +334,139 @@ function GiftForm({ onDone }: { onDone: (text: string) => void }) {
   )
 }
 
-/* --------------------- general tithes & offerings form --------------------- */
+/* ------------------- tithes & offerings (member or general) ------------------- */
 
-function ServiceForm({ onDone }: { onDone: (text: string) => void }) {
-  const blank = () => ({ service: 'SUNDAY' as Service, receivedOn: todayYmd(), tithes: '', offerings: '', note: '' })
-  const [v, setV] = useState(blank)
+type Source = 'MEMBER' | 'GENERAL'
+type Day = 'NONE' | 'SUNDAY' | 'WEDNESDAY'
+type GroupKey = 'NONE' | 'SUNDAY_MORNING' | 'SUNDAY_AFTERNOON' | 'WEDNESDAY'
+type Pair = { tithes: string; offerings: string }
+
+/** Sunday has two separate services; Wednesday has one; with no service there is a single set of amounts. */
+const GROUPS: Record<Day, Array<{ key: GroupKey; service: (typeof SERVICES)[number] | null; title: string }>> = {
+  NONE: [{ key: 'NONE', service: null, title: 'Amounts' }],
+  SUNDAY: [
+    { key: 'SUNDAY_MORNING', service: 'SUNDAY_MORNING', title: 'Morning service' },
+    { key: 'SUNDAY_AFTERNOON', service: 'SUNDAY_AFTERNOON', title: 'Afternoon service' },
+  ],
+  WEDNESDAY: [{ key: 'WEDNESDAY', service: 'WEDNESDAY', title: 'Wednesday service' }],
+}
+const emptyAmounts = (): Record<GroupKey, Pair> => ({
+  NONE: { tithes: '', offerings: '' },
+  SUNDAY_MORNING: { tithes: '', offerings: '' },
+  SUNDAY_AFTERNOON: { tithes: '', offerings: '' },
+  WEDNESDAY: { tithes: '', offerings: '' },
+})
+const centsOrNull = (v: string) => (v.trim() === '' ? 0 : parseAmountToCentavos(v))
+
+function TithesForm({ onDone }: { onDone: (text: string) => void }) {
+  const [source, setSource] = useState<Source>('MEMBER')
+  const [picked, setPicked] = useState<PickedMember | null>(null)
+  const [day, setDay] = useState<Day>('NONE')
+  const [receivedOn, setReceivedOn] = useState(todayYmd)
+  const [amounts, setAmounts] = useState(emptyAmounts)
+  const [note, setNote] = useState('')
   const [key, setKey] = useState(newKey)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [confirming, setConfirming] = useState(false)
 
-  const tithes = v.tithes.trim() === '' ? 0 : parseAmountToCentavos(v.tithes)
-  const offerings = v.offerings.trim() === '' ? 0 : parseAmountToCentavos(v.offerings)
+  const groups = GROUPS[day]
+  const total = groups.reduce((sum, g) => sum + (centsOrNull(amounts[g.key].tithes) ?? 0) + (centsOrNull(amounts[g.key].offerings) ?? 0), 0)
+  const from = source === 'MEMBER' ? picked?.name ?? '' : 'General giving (not tied to a member)'
 
   const mut = useMutation({
-    mutationFn: recordServiceGivingFn,
+    mutationFn: recordTithesOfferingsFn,
     onSuccess: (r) => {
       setConfirming(false)
-      onDone(r.duplicate ? 'That entry was already recorded.' : `Recorded tithes and offerings for ${SERVICE_LABELS[v.service]}, ${formatDay(v.receivedOn)}.`)
-      setV(blank())
+      onDone(
+        r.duplicate
+          ? 'That entry was already recorded.'
+          : `Recorded tithes and offerings for ${source === 'MEMBER' ? picked?.name : 'general giving'}, ${formatDay(receivedOn)}.`,
+      )
+      // Keep who/when so several entries for the same service are quick; clear the amounts and the person.
+      setAmounts(emptyAmounts())
+      setNote('')
+      setPicked(null)
       setKey(newKey())
     },
   })
 
   function review() {
     const errs: Record<string, string> = {}
-    if (tithes === null || tithes < 0) errs.tithes = 'Enter an amount like 1500 or 1500.50, or leave blank'
-    if (offerings === null || offerings < 0) errs.offerings = 'Enter an amount like 1500 or 1500.50, or leave blank'
-    if (!errs.tithes && !errs.offerings && (tithes ?? 0) + (offerings ?? 0) <= 0) errs.tithes = 'Enter tithes, offerings, or both'
-    if (!v.receivedOn) errs.receivedOn = 'Choose the service date'
+    if (source === 'MEMBER' && !picked) errs.member = 'Choose a member, or switch to general giving'
+    if (!receivedOn) errs.receivedOn = 'Choose the date'
+    for (const g of groups) {
+      for (const f of ['tithes', 'offerings'] as const) {
+        const c = centsOrNull(amounts[g.key][f])
+        if (c === null || c < 0) errs[`${g.key}.${f}`] = 'Enter an amount like 1500 or 1500.50, or leave blank'
+      }
+    }
+    if (Object.keys(errs).length === 0 && total <= 0) errs.amounts = 'Enter an amount for tithes, offerings, or both'
     setErrors(errs)
     if (Object.keys(errs).length === 0) setConfirming(true)
   }
 
+  const setAmount = (g: GroupKey, f: keyof Pair) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setAmounts((a) => ({ ...a, [g]: { ...a[g], [f]: e.target.value } }))
+
   return (
     <div className="space-y-4">
-      <p className="text-sm text-mute">Tithes and offerings belong to the church, not to a member. Record what was counted at each service.</p>
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Service</legend>
+        <legend className="text-sm font-medium">Who is it from?</legend>
         <div className="flex flex-wrap gap-4 text-sm">
-          {(Object.keys(SERVICE_LABELS) as Service[]).map((s) => (
-            <label key={s} className="flex items-center gap-2">
-              <input type="radio" name="service" checked={v.service === s} onChange={() => setV((x) => ({ ...x, service: s }))} />
-              {SERVICE_LABELS[s]}
-            </label>
-          ))}
+          <label className="flex items-center gap-2">
+            <input type="radio" name="source" checked={source === 'MEMBER'} onChange={() => setSource('MEMBER')} />
+            An individual member
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="source" checked={source === 'GENERAL'} onChange={() => setSource('GENERAL')} />
+            General giving (anonymous, not tied to a member)
+          </label>
         </div>
       </fieldset>
+
+      {source === 'MEMBER' && <MemberCombobox value={picked} onChange={setPicked} error={errors.member} />}
+
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Service date" error={errors.receivedOn}>
-          {(p) => <input {...p} type="date" className={inputClass} max={todayYmd()} value={v.receivedOn} onChange={(e) => setV((x) => ({ ...x, receivedOn: e.target.value }))} />}
+        <Field label="Date" error={errors.receivedOn}>
+          {(p) => <input {...p} type="date" className={inputClass} max={todayYmd()} value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} />}
         </Field>
-        <Field label="Note (optional)">
-          {(p) => <input {...p} className={inputClass} maxLength={300} value={v.note} onChange={(e) => setV((x) => ({ ...x, note: e.target.value }))} />}
-        </Field>
-        <Field label="Tithes (₱)" error={errors.tithes}>
-          {(p) => <input {...p} className={inputClass} inputMode="decimal" value={v.tithes} onChange={(e) => setV((x) => ({ ...x, tithes: e.target.value }))} />}
-        </Field>
-        <Field label="Offerings (₱)" error={errors.offerings}>
-          {(p) => <input {...p} className={inputClass} inputMode="decimal" value={v.offerings} onChange={(e) => setV((x) => ({ ...x, offerings: e.target.value }))} />}
+        <Field label="Service (optional)">
+          {(p) => (
+            <select {...p} className={inputClass} value={day} onChange={(e) => setDay(e.target.value as Day)}>
+              <option value="NONE">No specific service</option>
+              <option value="SUNDAY">Sunday service</option>
+              <option value="WEDNESDAY">Wednesday service</option>
+            </select>
+          )}
         </Field>
       </div>
+
+      {groups.map((g) => (
+        <fieldset key={g.key} className="space-y-3 rounded-md border border-line p-4">
+          <legend className="px-1 text-sm font-medium">{day === 'NONE' ? 'Amounts' : g.title}</legend>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Tithes (₱)" error={errors[`${g.key}.tithes`]}>
+              {(p) => <input {...p} className={inputClass} inputMode="decimal" value={amounts[g.key].tithes} onChange={setAmount(g.key, 'tithes')} />}
+            </Field>
+            <Field label="Offerings (₱)" error={errors[`${g.key}.offerings`]}>
+              {(p) => <input {...p} className={inputClass} inputMode="decimal" value={amounts[g.key].offerings} onChange={setAmount(g.key, 'offerings')} />}
+            </Field>
+          </div>
+        </fieldset>
+      ))}
+      {errors.amounts && <p className="text-sm text-brick">{errors.amounts}</p>}
+
+      <Field
+        label="Note (optional)"
+        hint={source === 'MEMBER' ? 'The member can see this note on their Tithes and offerings page.' : 'Not shown to any member.'}
+      >
+        {(p) => <input {...p} className={inputClass} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />}
+      </Field>
       <Button onClick={review}>Review</Button>
 
       <ConfirmDialog
         open={confirming}
-        title="Record this service's giving?"
+        title="Record these tithes and offerings?"
         confirmLabel="Record"
         busy={mut.isPending}
         error={mut.error ? errorMessage(mut.error) : null}
@@ -411,24 +478,32 @@ function ServiceForm({ onDone }: { onDone: (text: string) => void }) {
           mut.mutate({
             data: {
               idempotencyKey: key,
-              service: v.service,
-              receivedOn: v.receivedOn,
-              tithes: v.tithes,
-              offerings: v.offerings,
-              note: v.note.trim() || undefined,
+              memberId: source === 'MEMBER' ? (picked?.id ?? '') : null,
+              receivedOn,
+              note: note.trim() || undefined,
+              // Only the services that actually have an amount are sent.
+              lines: groups
+                .filter((g) => (centsOrNull(amounts[g.key].tithes) ?? 0) + (centsOrNull(amounts[g.key].offerings) ?? 0) > 0)
+                .map((g) => ({ service: g.service, tithes: amounts[g.key].tithes, offerings: amounts[g.key].offerings })),
             },
           })
         }
       >
         <Summary
           rows={[
-            ['Service', `${SERVICE_LABELS[v.service]}, ${v.receivedOn ? formatDay(v.receivedOn) : ''}`],
-            ['Tithes', formatPHP(tithes ?? 0)],
-            ['Offerings', formatPHP(offerings ?? 0)],
-            ['Total', formatPHP((tithes ?? 0) + (offerings ?? 0))],
+            ['From', from],
+            ['Date', receivedOn ? formatDay(receivedOn) : ''],
+            ...groups
+              .filter((g) => (centsOrNull(amounts[g.key].tithes) ?? 0) + (centsOrNull(amounts[g.key].offerings) ?? 0) > 0)
+              .map((g): [string, string] => [
+                g.service ? SERVICE_LABELS[g.service] : 'Service',
+                `Tithes ${formatPHP(centsOrNull(amounts[g.key].tithes) ?? 0)} · Offerings ${formatPHP(centsOrNull(amounts[g.key].offerings) ?? 0)}`,
+              ]),
+            ['Total', formatPHP(total)],
+            ...(note.trim() ? ([['Note', note.trim()]] as Array<[string, string]>) : []),
           ]}
         />
-        <p className="text-mute">Recording the same service twice is blocked. A wrong entry can be reversed.</p>
+        <p className="text-mute">Recording the same service twice for the same person is blocked. A wrong entry can be reversed.</p>
       </ConfirmDialog>
     </div>
   )
@@ -439,6 +514,7 @@ function ServiceForm({ onDone }: { onDone: (text: string) => void }) {
 function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
   const { data: members } = useSuspenseQuery(memberOptionsQuery)
   const [v, setV] = useState({ memberId: '', commitmentId: '', amount: '', note: '' })
+  const [picked, setPicked] = useState<PickedMember | null>(null)
   const [key, setKey] = useState(newKey)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [confirming, setConfirming] = useState(false)
@@ -484,6 +560,7 @@ function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
       setConfirming(false)
       onDone(r.duplicate ? 'That adjustment was already recorded.' : `Adjusted ${chosen?.name} for ${member?.name} by ${formatPHP(centavos)}.`)
       setV({ memberId: '', commitmentId: '', amount: '', note: '' })
+      setPicked(null)
       setKey(newKey())
     },
   })
@@ -506,26 +583,15 @@ function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
       </p>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Member">
-          {(p) => (
-            <select
-              {...p}
-              className={inputClass}
-              value={v.memberId}
-              onChange={(e) => {
-                setErrors({})
-                setV((s) => ({ ...s, memberId: e.target.value, commitmentId: '' }))
-              }}
-            >
-              <option value="">Choose a member…</option>
-              {members.filter((m) => m.commitments.length > 0).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} (@{m.username})
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+        <MemberCombobox
+          hasCommitment
+          value={picked}
+          onChange={(m) => {
+            setErrors({})
+            setPicked(m)
+            setV((s) => ({ ...s, memberId: m?.id ?? '', commitmentId: '' }))
+          }}
+        />
         <Field label="Commitment">
           {(p) => (
             <select
@@ -576,7 +642,9 @@ function AdjustForm({ onDone }: { onDone: (text: string) => void }) {
                 >
                   {(p) => <input {...p} className={inputClass} inputMode="decimal" value={v.amount} onChange={(e) => setV((s) => ({ ...s, amount: e.target.value }))} />}
                 </Field>
-
+                <Field label="Reason" error={errors.note} hint="Saved with the entry and visible to the member.">
+                  {(p) => <input {...p} className={inputClass} maxLength={300} value={v.note} onChange={(e) => setV((s) => ({ ...s, note: e.target.value }))} />}
+                </Field>
               </div>
               <Button onClick={review}>Review adjustment</Button>
             </>

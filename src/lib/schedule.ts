@@ -25,3 +25,13 @@ export function isRealYmd(v: string) {
   const d = new Date(`${v}T00:00:00Z`)
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
 }
+
+/** Calendar-date arithmetic on "YYYY-MM-DD" strings (no time zones involved). */
+export function addDays(ymd: string, n: number) {
+  const d = new Date(`${ymd}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+/** 0 = Sunday ... 6 = Saturday */
+export const weekdayOf = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay()
+export const sundayOnOrBefore = (ymd: string) => addDays(ymd, -weekdayOf(ymd))

@@ -10,6 +10,7 @@ import { writeAudit } from '../audit'
 import { db } from '../db'
 import { user } from '../db/auth-schema'
 import { commitmentMembers, commitments, ledgerEntries } from '../db/schema'
+import { saveAmounts } from '../amounts'
 import { adminOnly, memberOnly } from '../guards'
 
 /** The ledger rows that belong to one member's slice of a commitment. */
@@ -293,63 +294,22 @@ export const addMembersToCommitmentFn = createServerFn({ method: 'POST' })
     })
   })
 
-/** Step 2: each member gets their own amount. Only changed rows are sent. */
+/** Step 2: each member gets their own amount. Only changed rows are sent, each with the amount it started from. */
 export const setAmountsFn = createServerFn({ method: 'POST' })
   .middleware([adminOnly])
   .validator(
     z.object({
       commitmentId: uuidSchema,
-      amounts: z.array(z.object({ memberId: z.string().min(1), amount: amountTextSchema })).min(1).max(500),
+      amounts: z
+        .array(
+          z.object({
+            memberId: z.string().min(1),
+            amount: amountTextSchema,
+            expected: z.number().int().nonnegative().nullable(),
+          }),
+        )
+        .min(1)
+        .max(500),
     }),
   )
-  .handler(async ({ data, context }) => {
-    const seen = new Set<string>()
-    for (const a of data.amounts) {
-      if (seen.has(a.memberId)) fail('A member appears twice in this list.')
-      seen.add(a.memberId)
-    }
-    return db.transaction(async (tx) => {
-      const [c] = await tx
-        .select({ id: commitments.id, name: commitments.name, schedule: commitments.schedule })
-        .from(commitments)
-        .where(eq(commitments.id, data.commitmentId))
-      if (!c) fail('We could not find that commitment.')
-
-      let set = 0
-      let changed = 0
-      for (const a of data.amounts) {
-        const amount = parseAmountToCentavos(a.amount)
-        if (amount === null || amount <= 0) fail('Enter a valid amount for every member you are saving.')
-        const [row] = await tx
-          .select({ targetAmount: commitmentMembers.targetAmount })
-          .from(commitmentMembers)
-          .where(and(eq(commitmentMembers.commitmentId, c.id), eq(commitmentMembers.memberId, a.memberId)))
-          .for('update')
-        if (!row) fail('One of those members is not on this commitment.')
-        if (row.targetAmount === amount) continue
-
-        if (c.schedule === 'PERIOD' && row.targetAmount !== null) {
-          // Never set a total below what has already been paid.
-          const [p] = await tx
-            .select({ paid: sql<number>`coalesce(sum(${ledgerEntries.amount}), 0)`.mapWith(Number) })
-            .from(ledgerEntries)
-            .where(and(eq(ledgerEntries.commitmentId, c.id), eq(ledgerEntries.memberId, a.memberId)))
-          if (amount < (p?.paid ?? 0)) fail(`An amount cannot be lower than what is already paid (${formatPHP(p?.paid ?? 0)}).`)
-        }
-        await tx
-          .update(commitmentMembers)
-          .set({ targetAmount: amount, updatedAt: new Date() })
-          .where(and(eq(commitmentMembers.commitmentId, c.id), eq(commitmentMembers.memberId, a.memberId)))
-        if (row.targetAmount === null) set++
-        else changed++
-        await writeAudit(tx, {
-          actorId: context.user.id,
-          action: row.targetAmount === null ? 'commitment.amount_set' : 'commitment.amount_changed',
-          targetType: 'commitment',
-          targetId: c.id,
-          metadata: { name: c.name, memberId: a.memberId, from: row.targetAmount, to: amount },
-        })
-      }
-      return { set, changed }
-    })
-  })
+  .handler(({ data, context }) => saveAmounts(db, context.user.id, data))

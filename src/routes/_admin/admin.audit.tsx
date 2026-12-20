@@ -25,6 +25,7 @@ const ACTIONS: Record<string, string> = {
   'commitment.amount_set': 'Set a member amount',
   'commitment.amount_changed': 'Changed a member amount',
   'ledger.service_giving_recorded': 'Recorded service tithes/offerings',
+  'ledger.tithes_offerings_recorded': 'Recorded tithes/offerings',
   'ledger.gift_recorded': 'Recorded a gift',
   'ledger.balance_adjusted': 'Adjusted a balance',
   'ledger.entry_reversed': 'Reversed an entry',
@@ -33,7 +34,7 @@ const MONEY_KEYS = new Set(['amount', 'from', 'to', 'tithes', 'offerings'])
 
 function describe(meta: Record<string, string | number | boolean | null>) {
   return Object.entries(meta)
-    .filter(([k, v]) => v !== null && !['memberId', 'commitmentId', 'reverses'].includes(k))
+    .filter(([k, v]) => v !== null && v !== false && !['memberId', 'commitmentId', 'reverses'].includes(k))
     .map(([k, v]) => `${k}: ${MONEY_KEYS.has(k) && typeof v === 'number' ? formatPHP(v) : v}`)
     .join(' · ')
 }

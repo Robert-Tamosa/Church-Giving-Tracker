@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ClipboardList, Receipt, ScrollText, Users } from 'lucide-react'
+import { ChartColumn, ClipboardList, Receipt, ScrollText, Users } from 'lucide-react'
 import { Shell } from '~/components/shell'
 import { memberCountsQuery } from '~/lib/queries'
 import { homeFor, loadSession } from '~/lib/session'
@@ -26,6 +26,7 @@ function AdminLayout() {
         { to: '/admin/members', label: 'Members', icon: Users, badge: counts?.PENDING },
         { to: '/admin/commitments', label: 'Commitments', icon: ClipboardList },
         { to: '/admin/ledger', label: 'Gifts & ledger', icon: Receipt },
+        { to: '/admin/services', label: 'Service totals', icon: ChartColumn },
         { to: '/admin/audit', label: 'Audit log', icon: ScrollText },
       ]}
     >

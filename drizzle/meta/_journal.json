@@ -15,6 +15,13 @@
       "when": 1796912582840,
       "tag": "0001_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797682930450,
+      "tag": "0002_tithes_per_member",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
-import { and, asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { fail } from '../../lib/errors'
 import { MEMBER_STATUSES, passwordSchema } from '../../lib/validators'
@@ -100,4 +100,30 @@ export const resetMemberPasswordFn = createServerFn({ method: 'POST' })
       metadata: { username: target.username },
     })
     return { ok: true as const }
+  })
+
+/**
+ * Backs the member autocomplete. Returns at most 8 verified members whose name or username matches;
+ * with nothing typed it returns the first 8 alphabetically so the dropdown is useful on focus.
+ */
+export const searchMembersFn = createServerFn({ method: 'GET' })
+  .middleware([adminOnly])
+  .validator(z.object({ q: z.string().trim().max(60), hasCommitment: z.boolean().optional() }))
+  .handler(async ({ data }) => {
+    // Typed % and _ must match literally, not act as wildcards.
+    const esc = data.q.replace(/[\\%_]/g, '\\$&')
+    const conditions = [eq(user.role, 'member'), eq(user.status, 'VERIFIED')]
+    if (data.q) conditions.push(or(ilike(user.name, `%${esc}%`), ilike(user.username, `%${esc}%`))!)
+    if (data.hasCommitment) {
+      conditions.push(
+        sql`exists (select 1 from commitment_members cm where cm.member_id = ${user.id} and cm.target_amount is not null)`,
+      )
+    }
+    return db
+      .select({ id: user.id, name: user.name, username: user.username })
+      .from(user)
+      .where(and(...conditions))
+      // Names that START with the text come first.
+      .orderBy(desc(sql`${user.name} ilike ${esc + '%'}`), asc(user.name))
+      .limit(8)
   })

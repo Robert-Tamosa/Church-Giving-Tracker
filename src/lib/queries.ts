@@ -3,8 +3,9 @@ import type { MemberStatus } from './validators'
 import type { CommitmentType } from './money'
 import { auditLogFn } from '../server/fns/audit'
 import { adminCommitmentsFn, commitmentAssignmentsFn, commitmentDetailFn, memberOptionsFn, myCommitmentsFn } from '../server/fns/commitments'
-import { adminLedgerFn, myHistoryFn } from '../server/fns/ledger'
-import { listMembersFn, memberCountsFn } from '../server/fns/members'
+import { adminLedgerFn, myHistoryFn, myTithesOfferingsFn } from '../server/fns/ledger'
+import { listMembersFn, memberCountsFn, searchMembersFn } from '../server/fns/members'
+import { serviceTotalsFn, yearSummaryFn } from '../server/fns/services'
 import { getSessionFn } from '../server/fns/session'
 
 export const sessionQuery = queryOptions({
@@ -41,3 +42,19 @@ export const adminLedgerQuery = (page: number) =>
   queryOptions({ queryKey: ['admin', 'ledger', page], queryFn: () => adminLedgerFn({ data: { page } }) })
 export const auditQuery = (page: number) =>
   queryOptions({ queryKey: ['admin', 'audit', page], queryFn: () => auditLogFn({ data: { page } }) })
+
+export const myTithesQuery = (page: number, fund?: 'TITHE' | 'OFFERING') =>
+  queryOptions({ queryKey: ['me', 'tithes', page, fund ?? 'ALL'], queryFn: () => myTithesOfferingsFn({ data: { page, fund } }) })
+
+/** Member autocomplete. `q` is already debounced by the caller. */
+export const memberSearchQuery = (q: string, hasCommitment: boolean) =>
+  queryOptions({
+    queryKey: ['admin', 'member-search', q, hasCommitment],
+    queryFn: () => searchMembersFn({ data: { q, hasCommitment } }),
+    staleTime: 15_000,
+  })
+
+export const serviceTotalsQuery = (date: string) =>
+  queryOptions({ queryKey: ['admin', 'service-totals', date], queryFn: () => serviceTotalsFn({ data: { date } }) })
+export const yearSummaryQuery = (year: number) =>
+  queryOptions({ queryKey: ['admin', 'year-summary', year], queryFn: () => yearSummaryFn({ data: { year } }) })

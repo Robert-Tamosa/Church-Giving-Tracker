@@ -296,41 +296,61 @@ type ListItem = {
   endDate: string | null
 }
 
+/** What the treasurer typed, and the amount that row showed when they started typing. */
+type Draft = { value: string; base: number | null }
+
 function Manage({ commitment }: { commitment: ListItem }) {
   const qc = useQueryClient()
-  const { data: rows, isPending, error } = useQuery(commitmentAssignmentsQuery(commitment.id))
+  // Re-check every 20 seconds so a change made on another device shows up while this editor is open.
+  const { data: rows, isPending, error } = useQuery({ ...commitmentAssignmentsQuery(commitment.id), refetchInterval: 20_000 })
   const { data: allMembers } = useSuspenseQuery(memberOptionsQuery)
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [confirming, setConfirming] = useState(false)
   const [done, setDone] = useState<string | null>(null)
+  const [warning, setWarning] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [addSel, setAddSel] = useState<Set<string>>(new Set())
   const [addSearch, setAddSearch] = useState('')
 
   const monthly = commitment.schedule === 'MONTHLY'
-  const changes = useMemo(() => {
-    const out: Array<{ memberId: string; name: string; amount: string; centavos: number; was: number | null }> = []
+  const show = (c: number | null) => (c === null ? 'no amount' : formatPHP(c))
+
+  const analysis = useMemo(() => {
+    const changes: Array<{ memberId: string; name: string; amount: string; centavos: number; was: number | null; base: number | null }> = []
+    const invalid: string[] = []
+    const stale: string[] = []
     for (const r of rows ?? []) {
       const d = drafts[r.memberId]
-      if (d === undefined || d.trim() === '') continue
-      const centavos = parseAmountToCentavos(d)
-      if (centavos !== null && centavos > 0 && centavos !== r.targetAmount) {
-        out.push({ memberId: r.memberId, name: r.name, amount: d, centavos, was: r.targetAmount })
+      if (!d || d.value.trim() === '') continue
+      const centavos = parseAmountToCentavos(d.value)
+      if (centavos === null || centavos <= 0) {
+        invalid.push(r.memberId)
+        continue
       }
+      if (centavos === r.targetAmount) continue // someone already saved exactly this, nothing left to do
+      // The stored amount moved since this row was started: somebody else changed it.
+      if (r.targetAmount !== d.base) {
+        stale.push(r.memberId)
+        continue
+      }
+      changes.push({ memberId: r.memberId, name: r.name, amount: d.value, centavos, was: r.targetAmount, base: d.base })
     }
-    return out
+    return { changes, invalid, stale }
   }, [rows, drafts])
-  const invalid = (rows ?? []).filter((r) => {
-    const d = drafts[r.memberId]
-    if (d === undefined || d.trim() === '') return false
-    const c = parseAmountToCentavos(d)
-    return c === null || c <= 0
-  })
+  const { changes, invalid, stale } = analysis
 
   const save = useMutation({
     mutationFn: setAmountsFn,
     onSuccess: async (r) => {
       setConfirming(false)
+      if (!r.ok) {
+        // Someone saved first. Nothing was written; refresh so each affected row shows their value next to yours.
+        setWarning(
+          `${r.conflicts.map((c) => c.name).join(', ')} ${r.conflicts.length === 1 ? 'was' : 'were'} changed by someone else just now. Nothing was saved. Review the highlighted rows below.`,
+        )
+        await qc.invalidateQueries({ queryKey: ['admin'] })
+        return
+      }
       setDrafts({})
       setDone(`Saved: ${r.set} new ${r.set === 1 ? 'amount' : 'amounts'}${r.changed ? `, ${r.changed} changed` : ''}.`)
       await qc.invalidateQueries({ queryKey: ['admin'] })
@@ -364,6 +384,13 @@ function Manage({ commitment }: { commitment: ListItem }) {
       </p>
 
       {done && <Notice tone="success">{done}</Notice>}
+      {warning && <Notice tone="error">{warning}</Notice>}
+      {stale.length > 0 && (
+        <Notice tone="error">
+          {stale.length === 1 ? 'An amount was' : `${stale.length} amounts were`} changed by someone else while you were editing. For each highlighted row, choose
+          whether to use their amount or keep yours.
+        </Notice>
+      )}
 
       {adding && (
         <div className="space-y-3 rounded-md border border-line p-3">
@@ -386,7 +413,7 @@ function Manage({ commitment }: { commitment: ListItem }) {
       ) : (
         <>
           <div className="overflow-x-auto rounded-md border border-line">
-            <table className="w-full min-w-160 text-left text-sm">
+            <table className="w-full min-w-[40rem] text-left text-sm">
               <thead className="border-b border-line text-mute">
                 <tr>
                   <th className="px-3 py-2 font-medium">Member</th>
@@ -398,31 +425,67 @@ function Manage({ commitment }: { commitment: ListItem }) {
               <tbody className="divide-y divide-line">
                 {rows.map((r) => {
                   const draft = drafts[r.memberId]
-                  const shownValue = draft ?? (r.targetAmount !== null ? toInput(r.targetAmount) : '')
-                  const bad = invalid.some((i) => i.memberId === r.memberId)
+                  const shownValue = draft?.value ?? (r.targetAmount !== null ? toInput(r.targetAmount) : '')
+                  const bad = invalid.includes(r.memberId)
+                  const isStale = stale.includes(r.memberId)
                   return (
-                    <tr key={r.memberId}>
-                      <td className="px-3 py-2">
+                    <tr key={r.memberId} className={isStale ? 'bg-brick-wash/60' : ''}>
+                      <td className="px-3 py-2 align-top">
                         {r.name} <span className="text-mute">@{r.username}</span>
                       </td>
                       <td className="px-3 py-2">
                         <input
                           aria-label={`Amount for ${r.name}`}
-                          aria-invalid={bad || undefined}
+                          aria-invalid={bad || isStale || undefined}
                           inputMode="decimal"
                           placeholder="Not set"
                           className={`${inputClass} max-w-40`}
                           value={shownValue}
                           onChange={(e) => {
                             setDone(null)
-                            setDrafts((d) => ({ ...d, [r.memberId]: e.target.value }))
+                            setWarning(null)
+                            const value = e.target.value
+                            // Remember what this row showed when editing began; that is what the server checks against.
+                            setDrafts((d) => {
+                              const existing = d[r.memberId]
+                              // `null` is a real starting point ("no amount yet"), so test for the draft, not for null.
+                              return { ...d, [r.memberId]: { value, base: existing ? existing.base : r.targetAmount } }
+                            })
                           }}
                         />
+                        {isStale && draft && (
+                          <div role="alert" className="mt-2 space-y-2 text-xs">
+                            <p className="text-brick">
+                              Changed by someone else to <strong>{show(r.targetAmount)}</strong>. You started from {show(draft.base)} and typed {draft.value || 'nothing'}.
+                            </p>
+                            <div className="flex gap-2">
+                              <Button
+                                variant="secondary"
+                                className="min-h-8 px-3 py-1 text-xs"
+                                onClick={() =>
+                                  setDrafts((d) => {
+                                    const { [r.memberId]: _drop, ...rest } = d
+                                    return rest
+                                  })
+                                }
+                              >
+                                Use their amount
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                className="min-h-8 px-3 py-1 text-xs"
+                                onClick={() => setDrafts((d) => ({ ...d, [r.memberId]: { ...draft, base: r.targetAmount } }))}
+                              >
+                                Keep mine
+                              </Button>
+                            </div>
+                          </div>
+                        )}
                       </td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="px-3 py-2 text-right align-top">
                         <Amount centavos={r.paid} />
                       </td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="px-3 py-2 text-right align-top">
                         {r.targetAmount === null ? (
                           <Badge tone="amber">No amount</Badge>
                         ) : monthly ? (
@@ -438,9 +501,10 @@ function Manage({ commitment }: { commitment: ListItem }) {
             </table>
           </div>
           {invalid.length > 0 && <p className="text-sm text-brick">Fix the amounts marked in red (numbers like 1500 or 1500.50).</p>}
-          <Button disabled={changes.length === 0 || invalid.length > 0} onClick={() => setConfirming(true)}>
+          <Button disabled={changes.length === 0 || invalid.length > 0 || stale.length > 0} onClick={() => setConfirming(true)}>
             Save {changes.length || ''} {changes.length === 1 ? 'amount' : 'amounts'}
           </Button>
+          {stale.length > 0 && <p className="text-sm text-mute">Resolve the highlighted rows first.</p>}
         </>
       )}
 
@@ -454,11 +518,15 @@ function Manage({ commitment }: { commitment: ListItem }) {
           setConfirming(false)
           save.reset()
         }}
-        onConfirm={() => save.mutate({ data: { commitmentId: commitment.id, amounts: changes.map((c) => ({ memberId: c.memberId, amount: c.amount })) } })}
+        onConfirm={() =>
+          save.mutate({
+            data: { commitmentId: commitment.id, amounts: changes.map((c) => ({ memberId: c.memberId, amount: c.amount, expected: c.base })) },
+          })
+        }
       >
         <Summary rows={changes.slice(0, 8).map((c) => [c.name, c.was === null ? formatPHP(c.centavos) : `${formatPHP(c.was)} → ${formatPHP(c.centavos)}`])} />
         {changes.length > 8 && <p className="text-mute">…and {changes.length - 8} more.</p>}
-        <p className="text-mute">Every change is saved in the audit log.</p>
+        <p className="text-mute">Every change is saved in the audit log. If someone else changes one of these first, nothing is saved and you will be asked to review.</p>
       </ConfirmDialog>
     </div>
   )

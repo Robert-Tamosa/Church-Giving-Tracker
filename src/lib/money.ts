@@ -32,8 +32,15 @@ export type Fund = keyof typeof FUND_LABELS
 export const COMMITMENT_TYPES = ['BUILDING_FUND', 'FOREIGN_MISSIONS', 'LOCAL_MISSIONS', 'MISSIONS_CONFERENCE', 'OTHERS'] as const
 export type CommitmentType = (typeof COMMITMENT_TYPES)[number]
 
-export const SERVICE_LABELS = { SUNDAY: 'Sunday Service', WEDNESDAY: 'Wednesday Service' } as const
+export const SERVICE_LABELS = {
+  SUNDAY_MORNING: 'Sunday morning service',
+  SUNDAY_AFTERNOON: 'Sunday afternoon service',
+  WEDNESDAY: 'Wednesday service',
+  SUNDAY: 'Sunday service', // entries recorded before the morning/afternoon split
+} as const
 export type Service = keyof typeof SERVICE_LABELS
+/** The services new entries can use. */
+export const SERVICES = ['SUNDAY_MORNING', 'SUNDAY_AFTERNOON', 'WEDNESDAY'] as const
 
 export const METHOD_LABELS = {
   CASH: 'Cash',

@@ -40,7 +40,8 @@ export const fundEnum = pgEnum('fund', [
   'OTHERS',
 ])
 export const scheduleEnum = pgEnum('commitment_schedule', ['MONTHLY', 'PERIOD'])
-export const serviceEnum = pgEnum('service', ['SUNDAY', 'WEDNESDAY'])
+/** SUNDAY is the old single Sunday service; new entries use the morning/afternoon split. */
+export const serviceEnum = pgEnum('service', ['SUNDAY', 'WEDNESDAY', 'SUNDAY_MORNING', 'SUNDAY_AFTERNOON'])
 export const entryKindEnum = pgEnum('ledger_entry_kind', ['PAYMENT', 'ADJUSTMENT', 'REVERSAL'])
 export const paymentMethodEnum = pgEnum('payment_method', ['CASH', 'CHECK', 'BANK_TRANSFER', 'OTHER'])
 
@@ -98,7 +99,8 @@ export const commitmentMembers = pgTable(
  * Append-only. Corrections are new REVERSAL/ADJUSTMENT rows; UPDATE/DELETE are blocked by a DB trigger.
  * Two shapes of row:
  *  - commitment payment: member_id + commitment_id set, fund = the commitment's type
- *  - general giving: fund TITHE/OFFERING, member_id NULL, service set (Sunday/Wednesday)
+ *  - tithes/offerings: fund TITHE/OFFERING, no commitment; member_id is set for a named member and NULL for
+ *    general (anonymous) giving; service is optional
  */
 export const ledgerEntries = pgTable(
   'ledger_entries',
@@ -144,9 +146,10 @@ export const ledgerEntries = pgTable(
       sql`${t.kind} <> 'ADJUSTMENT' OR (${t.commitmentId} IS NOT NULL AND length(btrim(coalesce(${t.note}, ''))) > 0)`,
     ),
     check('ledger_reversal_links_entry', sql`(${t.kind} = 'REVERSAL') = (${t.reversesEntryId} IS NOT NULL)`),
-    // Tithes/offerings are general (no member, no commitment, always a service); everything else belongs to a member's commitment.
-    check('ledger_general_has_no_member', sql`(${t.fund} IN ('TITHE','OFFERING')) = (${t.memberId} IS NULL)`),
-    check('ledger_general_has_service', sql`(${t.fund} IN ('TITHE','OFFERING')) = (${t.service} IS NOT NULL)`),
+    // Tithes/offerings may be anonymous (no member); commitment payments always belong to a member.
+    check('ledger_member_required_for_commitments', sql`${t.fund} IN ('TITHE','OFFERING') OR ${t.memberId} IS NOT NULL`),
+    // A service only makes sense on tithes/offerings, and even there it is optional.
+    check('ledger_service_only_on_tithes_offerings', sql`${t.fund} IN ('TITHE','OFFERING') OR ${t.service} IS NULL`),
     check('ledger_commitment_rows_linked', sql`${t.fund} IN ('TITHE','OFFERING') OR ${t.commitmentId} IS NOT NULL`),
     check('ledger_general_has_no_commitment', sql`${t.fund} NOT IN ('TITHE','OFFERING') OR ${t.commitmentId} IS NULL`),
   ],
