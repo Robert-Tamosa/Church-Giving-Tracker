@@ -42,7 +42,7 @@ function PendingPage() {
       subtitle={user ? `Signed in as ${user.name}` : undefined}
     >
       <div className="space-y-4 text-sm">
-        <Badge tone={rejected ? 'brick' : 'amber'}>{rejected ? 'Declined' : 'Pending'}</Badge>
+        <Badge tone={rejected ? 'brick' : 'accent'}>{rejected ? 'Declined' : 'Pending'}</Badge>
         {rejected ? (
           <p>
             The treasurer could not verify this account. Please contact the church office. They can reopen your request

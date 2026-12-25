@@ -1,7 +1,8 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { z } from 'zod'
-import { Amount, Badge, Card, Empty, inputClass, Pager } from '~/components/ui'
+import { Coins, Gift } from 'lucide-react'
+import { Amount, Badge, Empty, inputClass, Pager, StatCard } from '~/components/ui'
 import { formatDay } from '~/lib/format'
 import { FUND_LABELS, SERVICE_LABELS } from '~/lib/money'
 import { myTithesQuery } from '~/lib/queries'
@@ -31,16 +32,8 @@ function TithesAndOfferings() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        {(['TITHE', 'OFFERING'] as const).map((f) => (
-          <Card key={f} className="p-5">
-            <p className="text-sm text-mute">
-              {FUND_LABELS[f]} in {data.year}
-            </p>
-            <p className="mt-1 font-serif text-3xl">
-              <Amount centavos={data.totals[f]} />
-            </p>
-          </Card>
-        ))}
+        <StatCard tone="primary" icon={Coins} label={`Tithes in ${data.year}`} amount={data.totals.TITHE} />
+        <StatCard tone="accent" icon={Gift} label={`Offerings in ${data.year}`} amount={data.totals.OFFERING} />
       </div>
 
       <div className="flex items-end justify-between gap-3">
@@ -65,7 +58,7 @@ function TithesAndOfferings() {
         <>
           <div className="overflow-x-auto rounded-lg border border-line bg-surface">
             <table className="w-full min-w-[36rem] text-left text-sm">
-              <thead className="border-b border-line text-mute">
+              <thead className="border-b border-line bg-primary-wash text-primary-dark">
                 <tr>
                   <th className="px-4 py-2.5 font-medium">Date</th>
                   <th className="px-4 py-2.5 font-medium">Type</th>
@@ -79,7 +72,7 @@ function TithesAndOfferings() {
                   <tr key={r.id}>
                     <td className="whitespace-nowrap px-4 py-3">{formatDay(r.receivedOn)}</td>
                     <td className="px-4 py-3">
-                      <Badge tone={r.kind === 'REVERSAL' ? 'amber' : 'pine'}>
+                      <Badge tone={r.kind === 'REVERSAL' ? 'accent' : 'primary'}>
                         {r.kind === 'REVERSAL' ? `Reversal (${FUND_LABELS[r.fund]})` : FUND_LABELS[r.fund]}
                       </Badge>
                     </td>

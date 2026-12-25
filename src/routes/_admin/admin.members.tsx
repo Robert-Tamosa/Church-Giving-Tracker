@@ -87,11 +87,13 @@ function Members() {
             to="/admin/members"
             search={{ status: s }}
             onClick={() => setDone(null)}
-            className="-mb-px border-b-2 border-transparent px-4 py-2 text-sm font-medium text-mute hover:text-ink"
+            className="-mb-px border-b-2 px-4 py-2 text-sm font-semibold"
             activeOptions={{ includeSearch: true }}
-            activeProps={{ className: 'border-pine text-ink', 'aria-current': 'page' }}
+            activeProps={{ className: 'border-primary text-primary-dark', 'aria-current': 'page' }}
+            inactiveProps={{ className: 'border-transparent text-mute hover:text-ink' }}
           >
-            {TAB_LABELS[s]} <span className="text-mute">({counts[s]})</span>
+            {TAB_LABELS[s]}{' '}
+            <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${s === 'PENDING' && counts[s] > 0 ? 'bg-accent text-ink' : 'bg-white-100 text-white-800'}`}>{counts[s]}</span>
           </Link>
         ))}
       </nav>
@@ -105,7 +107,7 @@ function Members() {
           {members.map((m) => (
             <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div>
-                <p className="font-medium">{m.name}</p>
+                <p className="font-semibold">{m.name}</p>
                 <p className="text-sm text-mute">
                   @{m.username} · signed up {formatDateTime(m.createdAt)}
                 </p>
@@ -126,7 +128,7 @@ function Members() {
                 )}
                 {status === 'VERIFIED' && (
                   <>
-                    <Badge tone="pine">Verified</Badge>
+                    <Badge tone="primary">Verified</Badge>
                     <Button
                       variant="secondary"
                       onClick={() => {

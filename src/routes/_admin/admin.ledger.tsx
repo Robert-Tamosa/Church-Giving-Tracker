@@ -73,7 +73,7 @@ function Ledger() {
       {notice && <Notice tone="success">{notice}</Notice>}
 
       <Card className="space-y-5 p-6">
-        <div role="tablist" aria-label="Entry type" className="flex flex-wrap gap-1 border-b border-line">
+        <div role="tablist" aria-label="Entry type" className="grid grid-cols-3 gap-1 rounded-xl bg-primary-wash p-1">
           {MODES.map(([m, label]) => (
             <button
               key={m}
@@ -83,7 +83,7 @@ function Ledger() {
                 setMode(m)
                 setNotice(null)
               }}
-              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${mode === m ? 'border-pine text-ink' : 'border-transparent text-mute hover:text-ink'}`}
+              className={`rounded-lg px-2 py-2 text-center text-xs font-semibold leading-tight sm:px-4 sm:text-sm ${mode === m ? 'bg-primary text-white shadow-sm' : 'text-primary-dark hover:bg-surface/80'}`}
             >
               {label}
             </button>
@@ -102,7 +102,7 @@ function Ledger() {
           <>
             <div className="overflow-x-auto rounded-lg border border-line bg-surface">
               <table className="w-full min-w-[48rem] text-left text-sm">
-                <thead className="border-b border-line text-mute">
+                <thead className="border-b border-line bg-primary-wash text-primary-dark">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">Entered</th>
                     <th className="px-4 py-2.5 font-medium">From</th>
@@ -125,7 +125,7 @@ function Ledger() {
                         {e.givenTo && <span className="block text-xs text-mute">{e.givenTo}</span>}
                       </td>
                       <td className="px-4 py-3">
-                        <Badge tone={e.kind === 'PAYMENT' ? 'pine' : 'amber'}>{kindLabel(e)}</Badge>
+                        <Badge tone={e.kind === 'PAYMENT' ? 'primary' : 'accent'}>{kindLabel(e)}</Badge>
                         {e.note && (
                           <span className="mt-1 block max-w-48 truncate text-xs text-mute" title={e.note}>
                             {e.note}

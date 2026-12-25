@@ -1,6 +1,6 @@
 import { Link, useNavigate, useRouter, type LinkProps } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { LogOut, Menu, X, type LucideIcon } from 'lucide-react'
+import { Church, LogOut, Menu, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { SessionUser } from '~/server/fns/session'
 import { authClient } from '~/lib/auth-client'
@@ -13,39 +13,49 @@ export function useSignOut() {
   const navigate = useNavigate()
   return async () => {
     await authClient.signOut()
-    qc.clear() // nothing from the last person's session may linger in memory
+    qc.clear()
     await router.invalidate()
     await navigate({ to: '/login' })
   }
 }
 
-/** The same panel is the fixed sidebar on large screens and the slide-in menu on small ones. */
+export function Brand({ onNavigate, size = 'md', name = 'Church Giving Tracker' }: { onNavigate?: () => void; size?: 'sm' | 'md'; name?: string }) {
+  return (
+    <Link to="/" onClick={onNavigate} className="flex items-center gap-2.5">
+      <img src="/church-logo.png" alt="Church Logo" className={size === 'sm' ? 'size-10' : 'size-15'} />  
+      <span className={`font-bold leading-tight tracking-tight text-ink ${size === 'sm' ? 'text-base' : 'text-lg'}`}>{name}</span>
+    </Link>
+  )
+}
+
+/** The same panel is the fixed sidebar on large screens and the slide-in drawer on small ones. */
 function SidebarContent({
   user,
   nav,
   onNavigate,
   onClose,
+  brandName,
 }: {
   user: SessionUser
   nav: NavItem[]
   onNavigate?: () => void
+  /** Only the drawer has a close button. */
   onClose?: () => void
+  brandName?: string
 }) {
   const signOut = useSignOut()
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between px-5 py-5">
-        <Link to="/" onClick={onNavigate} className="font-serif text-xl leading-tight">
-          Church Giving Tracker
-        </Link>
+      <div className="flex items-center justify-between gap-3 px-5 py-5">
+        <Brand onNavigate={onNavigate} name={brandName} />
         {onClose && (
           <button
             type="button"
             onClick={onClose}
             aria-label="Close menu"
-            className="-mr-2 grid size-10 place-items-center rounded-md text-mute hover:bg-pine-wash hover:text-ink"
+            className="-mr-2 grid size-10 shrink-0 place-items-center rounded-md text-mute hover:bg-primary-wash hover:text-primary-dark"
           >
-            <X aria-hidden className="size-5" />
+            <X aria-hidden className="size-6" />
           </button>
         )}
       </div>
@@ -58,26 +68,32 @@ function SidebarContent({
               key={n.label}
               to={n.to}
               onClick={onNavigate}
-              className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium text-mute hover:bg-pine-wash hover:text-ink"
-              activeProps={{ className: 'bg-pine-wash text-pine-dark', 'aria-current': 'page' }}
+              className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold"
+              activeProps={{ className: 'bg-primary text-white shadow-sm', 'aria-current': 'page' }}
+              inactiveProps={{ className: 'text-mute hover:bg-primary-wash hover:text-primary-dark' }}
             >
               <Icon aria-hidden className="size-5 shrink-0" />
               <span className="flex-1">{n.label}</span>
-              {n.badge ? (
-                <span className="rounded-full bg-amber-wash px-2 text-xs font-semibold text-amber">{n.badge}</span>
-              ) : null}
+              {n.badge ? <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-bold text-ink">{n.badge}</span> : null}
             </Link>
           )
         })}
       </nav>
 
       <div className="border-t border-line p-4">
-        <p className="truncate text-sm font-medium">{user.name}</p>
-        <p className="mb-3 text-xs text-mute">{user.role === 'admin' ? 'Treasurer' : 'Member'}</p>
+        <div className="mb-3 flex items-center gap-3">
+          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-base font-bold text-ink">
+            {user.name.trim().charAt(0).toUpperCase()}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold">{user.name}</p>
+            <p className="text-xs text-mute">{user.role === 'admin' ? 'Treasurer' : 'Member'}</p>
+          </div>
+        </div>
         <button
           type="button"
           onClick={signOut}
-          className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium text-mute hover:bg-pine-wash hover:text-ink"
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-mute hover:bg-primary-wash hover:text-primary-dark"
         >
           <LogOut aria-hidden className="size-5 shrink-0" />
           Sign out
@@ -91,15 +107,19 @@ export function Shell({ user, nav, children }: { user: SessionUser; nav: NavItem
   const [open, setOpen] = useState(false)
   const drawer = useRef<HTMLDialogElement>(null)
 
-  // Native <dialog>: focus trap and Esc to close come for free.
+  // Native <dialog>: the rest of the page goes dark and inert, focus stays inside, Esc closes.
   useEffect(() => {
     const el = drawer.current
     if (!el) return
     if (open && !el.open) el.showModal()
     if (!open && el.open) el.close()
+    document.body.style.overflow = open ? 'hidden' : '' // the page behind must not scroll
+    return () => {
+      document.body.style.overflow = ''
+    }
   }, [open])
 
-  // Growing the window past the breakpoint while the menu is open would leave a stray overlay.
+  // Growing the window past the breakpoint while the menu is open would leave it stranded.
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)')
     const close = () => mq.matches && setOpen(false)
@@ -114,32 +134,31 @@ export function Shell({ user, nav, children }: { user: SessionUser; nav: NavItem
         <SidebarContent user={user} nav={nav} />
       </aside>
 
-      {/* Small screens: top bar with a menu button that opens the same navigation */}
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-surface px-4 py-2 lg:hidden">
-        <Link to="/" className="font-serif text-lg">
-          Church Giving Portal
-        </Link>
+      {/* Small screens: top bar with the menu icon */}
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-surface px-4 py-2 lg:hidden">
+        <Brand size="sm" />
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open menu"
           aria-expanded={open}
           aria-controls="mobile-nav"
-          className="grid size-11 place-items-center rounded-md hover:bg-pine-wash"
+          className="grid size-11 place-items-center rounded-md hover:bg-primary-wash"
         >
           <Menu aria-hidden className="size-6" />
         </button>
       </header>
 
+      {/* Drawer from the right, the full height of the screen. The dimmed area behind it is the dialog's backdrop. */}
       <dialog
         ref={drawer}
         id="mobile-nav"
         aria-label="Menu"
         onClose={() => setOpen(false)}
-        onClick={(e) => e.target === e.currentTarget && setOpen(false)} // tap the dimmed area to close
-        className="ml-auto mr-0 my-0 h-dvh max-h-none w-72 max-w-[85vw] border-l border-line bg-surface p-0 text-ink backdrop:bg-ink/40"
+        onClick={(e) => e.target === e.currentTarget && setOpen(false)} // a tap on the dark area closes it
+        className="drawer mb-0 ml-auto mr-0 mt-0 h-dvh max-h-none w-[22rem] max-w-[88vw] border-l border-line bg-surface p-0 text-ink shadow-2xl"
       >
-        <SidebarContent user={user} nav={nav} onNavigate={() => setOpen(false)} onClose={() => setOpen(false)} />
+        <SidebarContent user={user} nav={nav} brandName="Church Giving Tracker" onNavigate={() => setOpen(false)} onClose={() => setOpen(false)} />
       </dialog>
 
       <main className="mx-auto max-w-5xl px-4 py-8 lg:px-8">{children}</main>

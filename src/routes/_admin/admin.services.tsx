@@ -1,8 +1,8 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { z } from 'zod'
-import { Amount, Button, Card, Empty, Field, inputClass } from '~/components/ui'
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, Coins, Gift, Landmark, Sun, Sunrise, Sunset, TrendingUp, type LucideIcon } from 'lucide-react'
+import { Amount, Button, Card, Empty, Field, StatCard, inputClass, type CardTone } from '~/components/ui'
 import { formatDay, todayYmd } from '~/lib/format'
 import { SERVICE_LABELS } from '~/lib/money'
 import { serviceTotalsQuery, yearSummaryQuery } from '~/lib/queries'
@@ -31,6 +31,13 @@ export const Route = createFileRoute('/_admin/admin/services')({
   component: ServiceTotals,
 })
 
+const SERVICE_ICONS: Partial<Record<BucketKey, LucideIcon>> = {
+  SUNDAY_MORNING: Sunrise,
+  SUNDAY_AFTERNOON: Sunset,
+  SUNDAY: Sun,
+  WEDNESDAY: CalendarDays,
+}
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -41,38 +48,48 @@ const addBuckets = (list: Bucket[]): Bucket => ({
   offerings: { members: list.reduce((n, b) => n + b.offerings.members, 0), general: list.reduce((n, b) => n + b.offerings.general, 0) },
 })
 
-function SplitNote({ s }: { s: Split }) {
+function SplitNote({ s, onDark }: { s: Split; onDark?: boolean }) {
   return (
-    <span className="block text-xs text-mute">
+    <span className={`block text-xs ${onDark ? 'text-white/80' : 'text-mute'}`}>
       Members <Amount centavos={s.members} /> · General <Amount centavos={s.general} />
     </span>
   )
 }
 
 /** Tithes + offerings for one service (or the whole Sunday), members and general giving combined. */
-function TotalsCard({ title, bucket, strong }: { title: string; bucket: Bucket; strong?: boolean }) {
+function TotalsCard({ title, bucket, tone = 'plain', icon: Icon }: { title: string; bucket: Bucket; tone?: CardTone; icon?: LucideIcon }) {
+  const onDark = tone === 'primary'
+  const chip = onDark ? 'bg-white/15 text-white' : tone === 'accent' ? 'bg-accent text-ink' : 'bg-primary-wash text-primary'
+  const label = onDark ? 'text-white/85' : 'text-mute'
   return (
-    <Card className={`p-5 ${strong ? 'border-pine bg-pine-wash/30' : ''}`}>
-      <h3 className="font-serif text-xl">{title}</h3>
-      <dl className="mt-3 space-y-3 text-sm">
+    <Card tone={tone} className="p-5">
+      <div className="flex items-center gap-3">
+        {Icon && (
+          <span className={`grid size-10 shrink-0 place-items-center rounded-lg ${chip}`}>
+            <Icon aria-hidden className="size-5" />
+          </span>
+        )}
+        <h3 className="text-lg font-bold leading-tight tracking-tight">{title}</h3>
+      </div>
+      <dl className="mt-4 space-y-3 text-sm">
         <div>
-          <dt className="text-mute">Tithes</dt>
-          <dd className="font-serif text-2xl">
-            <Amount centavos={sumSplit(bucket.tithes)} />
+          <dt className={label}>Tithes</dt>
+          <dd className="text-2xl tracking-tight">
+            <Amount centavos={sumSplit(bucket.tithes)} className="font-bold" />
           </dd>
-          <SplitNote s={bucket.tithes} />
+          <SplitNote s={bucket.tithes} onDark={onDark} />
         </div>
         <div>
-          <dt className="text-mute">Offerings</dt>
-          <dd className="font-serif text-2xl">
-            <Amount centavos={sumSplit(bucket.offerings)} />
+          <dt className={label}>Offerings</dt>
+          <dd className="text-2xl tracking-tight">
+            <Amount centavos={sumSplit(bucket.offerings)} className="font-bold" />
           </dd>
-          <SplitNote s={bucket.offerings} />
+          <SplitNote s={bucket.offerings} onDark={onDark} />
         </div>
-        <div className="border-t border-line pt-3">
-          <dt className="text-mute">Total tithes and offerings</dt>
-          <dd className="font-serif text-3xl">
-            <Amount centavos={bucketTotal(bucket)} />
+        <div className={`border-t pt-3 ${onDark ? 'border-white/25' : 'border-line'}`}>
+          <dt className={label}>Total tithes and offerings</dt>
+          <dd className={`text-3xl tracking-tight ${onDark ? 'text-white' : 'text-primary-dark'}`}>
+            <Amount centavos={bucketTotal(bucket)} className="font-extrabold" />
           </dd>
         </div>
       </dl>
@@ -124,29 +141,38 @@ function ServiceTotals() {
 
       {/* ---------------------------- one day ---------------------------- */}
       <section className="space-y-5" aria-labelledby="day-heading">
-        <div className="flex flex-wrap items-end gap-3">
-          <h2 id="day-heading" className="mr-auto text-xl">
+        <div className="space-y-3">
+          <h2 id="day-heading" className="text-xl">
             {WEEKDAYS[weekday]}, {formatDay(date)}
           </h2>
-          <Button variant="secondary" onClick={() => goto(prevSunday)}>
-            <ChevronLeft aria-hidden className="size-4" /> Previous Sunday
-          </Button>
-          <Button variant="secondary" disabled={nextSunday > today} onClick={() => goto(nextSunday)}>
-            Next Sunday <ChevronRight aria-hidden className="size-4" />
-          </Button>
-          <div className="w-44">
-            <Field label="Pick a date">
-              {(p) => (
-                <input
-                  {...p}
-                  type="date"
-                  className={inputClass}
-                  max={today}
-                  value={date}
-                  onChange={(e) => e.target.value && goto(e.target.value)}
-                />
-              )}
-            </Field>
+          {/* Phone: the two buttons share one row, the date picker gets its own full-width row. Wider screens: all on one line. */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="grid grid-cols-2 gap-2 sm:flex">
+              <Button variant="secondary" aria-label="Previous Sunday" onClick={() => goto(prevSunday)}>
+                <ChevronLeft aria-hidden className="size-4" />
+                <span className="sm:hidden">Previous</span>
+                <span className="hidden sm:inline">Previous Sunday</span>
+              </Button>
+              <Button variant="secondary" aria-label="Next Sunday" disabled={nextSunday > today} onClick={() => goto(nextSunday)}>
+                <span className="sm:hidden">Next</span>
+                <span className="hidden sm:inline">Next Sunday</span>
+                <ChevronRight aria-hidden className="size-4" />
+              </Button>
+            </div>
+            <div className="sm:w-44">
+              <Field label="Pick a date">
+                {(p) => (
+                  <input
+                    {...p}
+                    type="date"
+                    className={inputClass}
+                    max={today}
+                    value={date}
+                    onChange={(e) => e.target.value && goto(e.target.value)}
+                  />
+                )}
+              </Field>
+            </div>
           </div>
         </div>
 
@@ -159,11 +185,16 @@ function ServiceTotals() {
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {serviceCards.map((k) => (
-              <TotalsCard key={k} title={k === 'SUNDAY' ? 'Sunday (not split by service)' : SERVICE_LABELS[k as keyof typeof SERVICE_LABELS]} bucket={day[k]} />
+              <TotalsCard
+                key={k}
+                icon={SERVICE_ICONS[k]}
+                title={k === 'SUNDAY' ? 'Sunday (not split by service)' : SERVICE_LABELS[k as keyof typeof SERVICE_LABELS]}
+                bucket={day[k]}
+              />
             ))}
-            {isSunday && <TotalsCard strong title="Sunday total (morning + afternoon)" bucket={sundayTotal} />}
-            {hasNone && <TotalsCard title="Not tied to a service" bucket={day.NONE} />}
-            {showWholeDay && <TotalsCard strong title="Whole day, everything recorded" bucket={wholeDay} />}
+            {isSunday && <TotalsCard tone="primary" icon={Sun} title="Sunday total (morning + afternoon)" bucket={sundayTotal} />}
+            {hasNone && <TotalsCard tone="soft" icon={Clock} title="Not tied to a service" bucket={day.NONE} />}
+            {showWholeDay && <TotalsCard tone="accent" icon={Landmark} title="Whole day, everything recorded" bucket={wholeDay} />}
           </div>
         )}
         {isSunday && sumSplit(day.SUNDAY.tithes) + sumSplit(day.SUNDAY.offerings) !== 0 && (
@@ -200,31 +231,14 @@ function ServiceTotals() {
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">
-          <Card className="p-5">
-            <p className="text-sm text-mute">Tithes</p>
-            <p className="font-serif text-3xl">
-              <Amount centavos={sumSplit(yearTotal.tithes)} />
-            </p>
-            <SplitNote s={yearTotal.tithes} />
-          </Card>
-          <Card className="p-5">
-            <p className="text-sm text-mute">Offerings</p>
-            <p className="font-serif text-3xl">
-              <Amount centavos={sumSplit(yearTotal.offerings)} />
-            </p>
-            <SplitNote s={yearTotal.offerings} />
-          </Card>
-          <Card className="border-pine bg-pine-wash/30 p-5">
-            <p className="text-sm text-mute">Tithes and offerings</p>
-            <p className="font-serif text-3xl">
-              <Amount centavos={bucketTotal(yearTotal)} />
-            </p>
-          </Card>
+          <StatCard tone="soft" icon={Coins} label="Tithes" amount={sumSplit(yearTotal.tithes)} note={<SplitNote s={yearTotal.tithes} />} />
+          <StatCard tone="accent" icon={Gift} label="Offerings" amount={sumSplit(yearTotal.offerings)} note={<SplitNote s={yearTotal.offerings} />} />
+          <StatCard tone="primary" icon={TrendingUp} label="Tithes and offerings" amount={bucketTotal(yearTotal)} />
         </div>
 
         <div className="overflow-x-auto rounded-lg border border-line bg-surface">
           <table className="w-full min-w-[30rem] text-left text-sm">
-            <thead className="border-b border-line text-mute">
+            <thead className="border-b border-line bg-primary-wash text-primary-dark">
               <tr>
                 <th className="px-4 py-2.5 font-medium">Month</th>
                 <th className="px-4 py-2.5 text-right font-medium">Tithes</th>
@@ -242,7 +256,7 @@ function ServiceTotals() {
                 </tr>
               ))}
             </tbody>
-            <tfoot className="border-t-2 border-line font-medium">
+            <tfoot className="border-t-2 border-primary/30 bg-primary-wash font-bold text-primary-dark">
               <tr>
                 <td className="px-4 py-3">Total {year}</td>
                 <td className="px-4 py-3 text-right"><Amount centavos={sumSplit(yearTotal.tithes)} /></td>

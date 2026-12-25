@@ -56,7 +56,7 @@ function LoginPage() {
       footer={
         <>
           New here?{' '}
-          <Link to="/register" className="font-semibold text-pine underline">
+          <Link to="/register" className="font-semibold text-primary underline">
             Create an account
           </Link>
         </>

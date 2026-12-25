@@ -55,7 +55,7 @@ function Audit() {
         <>
           <div className="overflow-x-auto rounded-lg border border-line bg-surface">
             <table className="w-full min-w-[40rem] text-left text-sm">
-              <thead className="border-b border-line text-mute">
+              <thead className="border-b border-line bg-primary-wash text-primary-dark">
                 <tr>
                   <th className="px-4 py-2.5 font-medium">When</th>
                   <th className="px-4 py-2.5 font-medium">Who</th>

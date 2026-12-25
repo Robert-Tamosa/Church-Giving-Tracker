@@ -26,7 +26,7 @@ export function EntriesTable({ rows, showFund }: { rows: EntryRow[]; showFund?: 
   return (
     <div className="overflow-x-auto rounded-lg border border-line bg-surface">
       <table className="w-full min-w-[34rem] text-left text-sm">
-        <thead className="border-b border-line text-mute">
+        <thead className="border-b border-line bg-primary-wash text-primary-dark">
           <tr>
             <th className="px-4 py-2.5 font-medium">Date</th>
             <th className="px-4 py-2.5 font-medium">{showFund ? 'Given to' : 'Type'}</th>
@@ -45,11 +45,11 @@ export function EntriesTable({ rows, showFund }: { rows: EntryRow[]; showFund?: 
                     {e.commitmentTitle && <span className="block text-xs text-mute">{FUND_LABELS[e.fund]}</span>}
                   </>
                 ) : (
-                  <Badge tone={e.kind === 'PAYMENT' ? 'pine' : 'amber'}>{kindLabel(e)}</Badge>
+                  <Badge tone={e.kind === 'PAYMENT' ? 'primary' : 'accent'}>{kindLabel(e)}</Badge>
                 )}
               </td>
               <td className="px-4 py-3 text-mute">
-                {showFund && e.kind !== 'PAYMENT' && <Badge tone="amber">{kindLabel(e)}</Badge>}{' '}
+                {showFund && e.kind !== 'PAYMENT' && <Badge tone="accent">{kindLabel(e)}</Badge>}{' '}
                 {[showFund && e.kind === 'PAYMENT' ? kindLabel(e) : null, e.givenTo ? `Given to ${e.givenTo}` : null, e.reference ? `Ref ${e.reference}` : null, e.note]
                   .filter(Boolean)
                   .join(' · ') || (showFund ? '' : '—')}

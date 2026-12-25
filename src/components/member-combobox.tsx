@@ -81,7 +81,7 @@ export function MemberCombobox({
       {(p) =>
         value ? (
           <div className="flex gap-2">
-            <input {...p} readOnly className={`${inputClass} bg-pine-wash/40`} value={`${value.name} (@${value.username})`} />
+            <input {...p} readOnly className={`${inputClass} bg-primary-wash/40`} value={`${value.name} (@${value.username})`} />
             <Button
               variant="secondary"
               onClick={() => {
@@ -134,7 +134,7 @@ export function MemberCombobox({
                       choose(m)
                     }}
                     onMouseEnter={() => setActive(i)}
-                    className={`cursor-pointer px-3 py-2 text-sm ${i === active ? 'bg-pine-wash' : ''}`}
+                    className={`cursor-pointer px-3 py-2 text-sm ${i === active ? 'bg-primary-wash' : ''}`}
                   >
                     {m.name} <span className="text-mute">@{m.username}</span>
                   </li>

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import {
   Amount, Badge, Button, Card, ConfirmDialog, Empty, errorMessage, Field, inputClass, Notice, Summary,
 } from '~/components/ui'
+import { FundChip } from '~/components/fund-icon'
 import { fieldErrors } from '~/lib/forms'
 import { formatDay, todayYmd } from '~/lib/format'
 import { COMMITMENT_TYPES, formatPHP, FUND_LABELS, parseAmountToCentavos, type CommitmentType } from '~/lib/money'
@@ -57,7 +58,7 @@ function Commitments() {
               const open = openId === c.id
               const missing = c.assigned - c.withAmount
               return (
-                <li key={c.id} className="rounded-lg border border-line bg-surface">
+                <li key={c.id} className="rounded-xl border border-line bg-surface">
                   <button
                     type="button"
                     aria-expanded={open}
@@ -67,11 +68,13 @@ function Commitments() {
                     }}
                     className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3 text-left"
                   >
-                    <span>
-                      <span className="font-serif text-lg">{c.name}</span>{' '}
-                      <Badge>{FUND_LABELS[c.type]}</Badge>
-                      <span className="mt-0.5 block text-sm text-mute">
-                        {SCHEDULE_LABELS[c.schedule]} · {periodText(c)}
+                    <span className="flex items-center gap-3">
+                      <FundChip fund={c.type} />
+                      <span>
+                        <span className="text-lg font-bold tracking-tight">{c.name}</span> <Badge>{FUND_LABELS[c.type]}</Badge>
+                        <span className="mt-0.5 block text-sm text-mute">
+                          {SCHEDULE_LABELS[c.schedule]} · {periodText(c)}
+                        </span>
                       </span>
                     </span>
                     <span className="text-right text-sm">
@@ -79,9 +82,9 @@ function Commitments() {
                         {c.assigned} {c.assigned === 1 ? 'member' : 'members'}
                       </span>
                       {missing > 0 ? (
-                        <Badge tone="amber">{missing} need an amount</Badge>
+                        <Badge tone="accent">{missing} need an amount</Badge>
                       ) : (
-                        <Badge tone="pine">All amounts set</Badge>
+                        <Badge tone="primary">All amounts set</Badge>
                       )}
                     </span>
                   </button>
@@ -261,7 +264,7 @@ function MemberChecklist({
       <ul className="max-h-56 divide-y divide-line overflow-y-auto rounded-md border border-line">
         {members.map((m) => (
           <li key={m.id}>
-            <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-pine-wash">
+            <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-primary-wash">
               <input
                 type="checkbox"
                 checked={selected.has(m.id)}
@@ -414,7 +417,7 @@ function Manage({ commitment }: { commitment: ListItem }) {
         <>
           <div className="overflow-x-auto rounded-md border border-line">
             <table className="w-full min-w-[40rem] text-left text-sm">
-              <thead className="border-b border-line text-mute">
+              <thead className="border-b border-line bg-primary-wash text-primary-dark">
                 <tr>
                   <th className="px-3 py-2 font-medium">Member</th>
                   <th className="px-3 py-2 font-medium">{monthly ? 'Amount per month (₱)' : 'Total amount (₱)'}</th>
@@ -487,7 +490,7 @@ function Manage({ commitment }: { commitment: ListItem }) {
                       </td>
                       <td className="px-3 py-2 text-right align-top">
                         {r.targetAmount === null ? (
-                          <Badge tone="amber">No amount</Badge>
+                          <Badge tone="accent">No amount</Badge>
                         ) : monthly ? (
                           <Amount centavos={r.monthPaid} />
                         ) : (

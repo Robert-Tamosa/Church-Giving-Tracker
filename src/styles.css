@@ -1,19 +1,66 @@
 @import 'tailwindcss';
 
+/* Palette exactly as supplied. (white-950 was cut off in the paste, so it is set to a darker step of the same ramp.) */
 @theme {
-  --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
-  --font-serif: 'Newsreader', ui-serif, Georgia, serif;
+  --font-sans: 'Open Sans', ui-sans-serif, system-ui, sans-serif;
 
-  --color-paper: #f5f6f3;
-  --color-surface: #ffffff;
-  --color-ink: #1b2a41;
-  --color-mute: #566274;
-  --color-line: #d8ddd6;
-  --color-pine: #1f6f5c;
-  --color-pine-dark: #17564a;
-  --color-pine-wash: #e4f0ec;
-  --color-amber: #8a4f0b;
-  --color-amber-wash: #fbf0d9;
+  --color-indigo-velvet-50: #f0edf8;
+  --color-indigo-velvet-100: #e1daf1;
+  --color-indigo-velvet-200: #c2b5e3;
+  --color-indigo-velvet-300: #a490d5;
+  --color-indigo-velvet-400: #856bc7;
+  --color-indigo-velvet-500: #6746b9;
+  --color-indigo-velvet-600: #523894;
+  --color-indigo-velvet-700: #3e2a6f;
+  --color-indigo-velvet-800: #291c4a;
+  --color-indigo-velvet-900: #150e25;
+  --color-indigo-velvet-950: #0e0a1a;
+
+  --color-light-gold-50: #fbf7ea;
+  --color-light-gold-100: #f7efd4;
+  --color-light-gold-200: #efdea9;
+  --color-light-gold-300: #e7ce7e;
+  --color-light-gold-400: #debe54;
+  --color-light-gold-500: #d6ae29;
+  --color-light-gold-600: #ab8b21;
+  --color-light-gold-700: #816818;
+  --color-light-gold-800: #564510;
+  --color-light-gold-900: #2b2308;
+  --color-light-gold-950: #1e1806;
+
+  --color-white-50: #f5f5f0;
+  --color-white-100: #ebebe0;
+  --color-white-200: #d6d6c2;
+  --color-white-300: #c2c2a3;
+  --color-white-400: #adad85;
+  --color-white-500: #999966;
+  --color-white-600: #7a7a52;
+  --color-white-700: #5c5c3d;
+  --color-white-800: #3d3d29;
+  --color-white-900: #1f1f14;
+  --color-white-950: #14140d;
+}
+
+/* What each color means in the app. Components use these names, never the raw steps. */
+@theme inline {
+  --color-paper: var(--color-white-50); /* page background */
+  --color-surface: #ffffff; /* cards, inputs */
+  --color-ink: var(--color-indigo-velvet-950); /* text */
+  --color-mute: var(--color-white-700); /* secondary text */
+  --color-line: var(--color-white-200); /* hairlines and card edges */
+  --color-edge: var(--color-white-600); /* form-field borders (needs to be clearly visible) */
+
+  --color-primary: var(--color-indigo-velvet-600); /* actions, active nav, key totals */
+  --color-primary-dark: var(--color-indigo-velvet-700);
+  --color-primary-soft: var(--color-indigo-velvet-100);
+  --color-primary-wash: var(--color-indigo-velvet-50);
+
+  --color-accent: var(--color-light-gold-400); /* highlights: offerings, fulfilled, counts */
+  --color-accent-strong: var(--color-light-gold-500);
+  --color-accent-wash: var(--color-light-gold-100);
+  --color-accent-ink: var(--color-light-gold-800);
+
+  /* The palette has no red, and errors must not look like anything else, so this is the one outside color. */
   --color-brick: #a63d2f;
   --color-brick-wash: #fbebe8;
 }
@@ -21,23 +68,25 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    accent-color: var(--color-indigo-velvet-600);
   }
   body {
     @apply bg-paper font-sans text-ink antialiased;
   }
   :focus-visible {
-    outline: 2px solid var(--color-pine);
+    outline: 2px solid var(--color-indigo-velvet-600);
     outline-offset: 2px;
   }
   h1,
   h2 {
-    @apply font-serif;
+    @apply font-bold tracking-tight;
   }
+  /* Figures line up in columns and keep a constant width as they change. */
   .tabular {
-    font-variant-numeric: tabular-nums;
+    font-variant-numeric: tabular-nums lining-nums;
   }
   dialog::backdrop {
-    background: rgb(27 42 65 / 0.45);
+    background: rgb(14 10 26 / 0.55);
   }
 }
 

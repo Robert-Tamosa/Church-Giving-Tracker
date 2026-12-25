@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { CommitmentProgress } from '~/components/commitment-progress'
+import { FundChip } from '~/components/fund-icon'
 import { Badge, Card, Empty } from '~/components/ui'
 import { FUND_LABELS } from '~/lib/money'
 import { myCommitmentsQuery } from '~/lib/queries'
@@ -39,16 +40,17 @@ function Dashboard() {
                 <Link
                   to="/commitments/$id"
                   params={{ id: c.id }}
-                  className="block h-full rounded-lg border border-line bg-surface p-5 transition-colors hover:border-pine"
+                  className="block h-full rounded-xl border border-line bg-surface p-5 transition-shadow hover:border-primary hover:shadow-md hover:shadow-primary/15"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-serif text-xl leading-tight">{c.name}</p>
-                      <p className="mt-0.5 text-sm text-mute">{c.type === 'OTHERS' ? 'Others' : FUND_LABELS[c.type]}</p>
+                  <div className="flex items-start gap-3">
+                    <FundChip fund={c.type} tone={done ? 'accent' : 'primary'} />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-lg font-bold leading-tight tracking-tight">{c.name}</p>
+                      <p className="mt-0.5 text-sm text-mute">{FUND_LABELS[c.type]}</p>
                     </div>
-                    {done && <Badge tone="pine">Fulfilled</Badge>}
+                    {done && <Badge tone="accent">Fulfilled</Badge>}
                   </div>
-                  <p className="mt-1 text-xs text-mute">{periodText(c)}</p>
+                  <p className="mt-2 text-xs text-mute">{periodText(c)}</p>
                   <CommitmentProgress schedule={c.schedule} targetAmount={c.targetAmount} paid={c.paid} monthPaid={c.monthPaid} />
                 </Link>
               </li>
@@ -57,9 +59,9 @@ function Dashboard() {
         </ul>
       )}
 
-      <Card className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+      <Card tone="soft" className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
         <span>Every payment recorded toward your commitments is in your giving history.</span>
-        <Link to="/history" className="font-semibold text-pine underline">
+        <Link to="/history" className="font-bold text-primary underline">
           View giving history
         </Link>
       </Card>

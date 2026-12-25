@@ -58,7 +58,7 @@ function RegisterPage() {
       footer={
         <>
           Already registered?{' '}
-          <Link to="/login" className="font-semibold text-pine underline">
+          <Link to="/login" className="font-semibold text-primary underline">
             Sign in
           </Link>
         </>
