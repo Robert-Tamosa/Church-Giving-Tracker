@@ -1,18 +1,21 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { Empty, Pager } from '~/components/ui'
 import { formatDateTime } from '~/lib/format'
 import { formatPHP } from '~/lib/money'
 import { auditQuery } from '~/lib/queries'
+import { AuditSkeleton } from '~/components/skeletons'
+import { TableSkeleton } from '~/components/skeletons'
+import { UpdatingRegion } from '~/components/updating'
+import { useListQuery } from '~/lib/use-list-query'
 
 const searchSchema = z.object({ page: z.number().int().min(0).default(0).catch(0) })
 
 export const Route = createFileRoute('/_admin/admin/audit')({
   validateSearch: searchSchema,
-  loaderDeps: ({ search }) => ({ page: search.page }),
-  loader: ({ context, deps }) => context.queryClient.ensureQueryData(auditQuery(deps.page)),
+  loader: ({ context }) => context.queryClient.ensureQueryData(auditQuery(0)),
   component: Audit,
+  pendingComponent: AuditSkeleton,
 })
 
 const ACTIONS: Record<string, string> = {
@@ -42,14 +45,17 @@ function describe(meta: Record<string, string | number | boolean | null>) {
 function Audit() {
   const { page } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
-  const { data } = useSuspenseQuery(auditQuery(page))
+  const { data, updating } = useListQuery(auditQuery(page))
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-3xl">Audit log</h1>
         <p className="mt-1 text-sm text-mute">Every approval, assignment and money entry, with who did it. Entries cannot be changed or deleted.</p>
       </div>
-      {data.rows.length === 0 ? (
+      <UpdatingRegion updating={updating}>
+      {!data ? (
+        <TableSkeleton rows={10} cols={4} />
+      ) : data.rows.length === 0 ? (
         <Empty title="Nothing logged yet" />
       ) : (
         <>
@@ -78,6 +84,7 @@ function Audit() {
           <Pager page={page} hasMore={data.hasMore} onChange={(p) => navigate({ search: { page: p } })} />
         </>
       )}
+      </UpdatingRegion>
     </div>
   )
 }

@@ -6,10 +6,12 @@ import { Badge, Card, Empty } from '~/components/ui'
 import { FUND_LABELS } from '~/lib/money'
 import { myCommitmentsQuery } from '~/lib/queries'
 import { periodText } from '~/lib/schedule'
+import { DashboardSkeleton } from '~/components/skeletons'
 
 export const Route = createFileRoute('/_member/dashboard')({
   loader: ({ context }) => context.queryClient.ensureQueryData(myCommitmentsQuery),
   component: Dashboard,
+  pendingComponent: DashboardSkeleton,
 })
 
 function Dashboard() {

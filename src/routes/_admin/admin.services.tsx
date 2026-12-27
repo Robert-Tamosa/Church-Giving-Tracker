@@ -1,5 +1,4 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Coins, Gift, Landmark, Sun, Sunrise, Sunset, TrendingUp, type LucideIcon } from 'lucide-react'
 import { Amount, Button, Card, Empty, Field, StatCard, inputClass, type CardTone } from '~/components/ui'
@@ -9,6 +8,9 @@ import { serviceTotalsQuery, yearSummaryQuery } from '~/lib/queries'
 import { addDays, sundayOnOrBefore, weekdayOf } from '~/lib/schedule'
 import { ymdSchema } from '~/lib/validators'
 import type { Bucket, BucketKey, Split } from '~/server/services-queries'
+import { ServicesSkeleton, TotalsCardsSkeleton, YearSkeleton } from '~/components/skeletons'
+import { UpdatingRegion } from '~/components/updating'
+import { useListQuery } from '~/lib/use-list-query'
 
 const searchSchema = z.object({
   date: ymdSchema.optional().catch(undefined),
@@ -22,13 +24,15 @@ const defaults = (s: { date?: string; year?: number }) => ({
 
 export const Route = createFileRoute('/_admin/admin/services')({
   validateSearch: searchSchema,
-  loaderDeps: ({ search }) => defaults(search),
-  loader: ({ context, deps }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(serviceTotalsQuery(deps.date)),
-      context.queryClient.ensureQueryData(yearSummaryQuery(deps.year)),
-    ]),
+  loader: ({ context }) => {
+    const d = defaults({})
+    return Promise.all([
+      context.queryClient.ensureQueryData(serviceTotalsQuery(d.date)),
+      context.queryClient.ensureQueryData(yearSummaryQuery(d.year)),
+    ])
+  },
   component: ServiceTotals,
+  pendingComponent: ServicesSkeleton,
 })
 
 const SERVICE_ICONS: Partial<Record<BucketKey, LucideIcon>> = {
@@ -101,34 +105,16 @@ function ServiceTotals() {
   const search = Route.useSearch()
   const { date, year } = defaults(search)
   const navigate = useNavigate({ from: Route.fullPath })
-  const { data: day } = useSuspenseQuery(serviceTotalsQuery(date))
-  const { data: yr } = useSuspenseQuery(yearSummaryQuery(year))
 
   const today = todayYmd()
   const weekday = weekdayOf(date)
-  const isSunday = weekday === 0
-  const isWednesday = weekday === 3
   const prevSunday = addDays(sundayOnOrBefore(date), sundayOnOrBefore(date) === date ? -7 : 0)
   const nextSunday = addDays(sundayOnOrBefore(date), 7)
   const goto = (d: string) => navigate({ search: (s) => ({ ...s, date: d }) })
 
-  // Cards to show for this date. The expected services always show; anything else only if it has money in it,
-  // so nothing recorded on this date is ever hidden.
-  const expected: BucketKey[] = isSunday ? ['SUNDAY_MORNING', 'SUNDAY_AFTERNOON'] : isWednesday ? ['WEDNESDAY'] : []
-  const extra = (['SUNDAY_MORNING', 'SUNDAY_AFTERNOON', 'SUNDAY', 'WEDNESDAY'] as BucketKey[]).filter(
-    (k) => !expected.includes(k) && bucketTotal(day[k]) !== 0,
-  )
-  const serviceCards = [...expected, ...extra]
-  const sundayTotal = addBuckets([day.SUNDAY_MORNING, day.SUNDAY_AFTERNOON, day.SUNDAY])
-  const hasNone = bucketTotal(day.NONE) !== 0
-  const showWholeDay = hasNone && serviceCards.length > 0 // on an ordinary weekday it would just repeat the card above
-  const allZero = Object.values(day).every((b) => bucketTotal(b) === 0)
-  const wholeDay = addBuckets(Object.values(day))
-
   const thisYear = Number(today.slice(0, 4))
   const years = Array.from({ length: 6 }, (_, i) => thisYear - i)
   if (!years.includes(year)) years.push(year)
-  const yearTotal = yr.totals
 
   return (
     <div className="space-y-12">
@@ -175,7 +161,60 @@ function ServiceTotals() {
             </div>
           </div>
         </div>
+        <DayCards date={date} />
+      </section>
 
+      {/* ---------------------------- the year ---------------------------- */}
+      <section className="space-y-5" aria-labelledby="year-heading">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 id="year-heading" className="text-xl">
+            Total for {year}
+          </h2>
+          <div className="w-32">
+            <Field label="Year">
+              {(p) => (
+                <select {...p} className={inputClass} value={year} onChange={(e) => navigate({ search: (s) => ({ ...s, year: Number(e.target.value) }) })}>
+                  {years.sort((a, b) => b - a).map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          </div>
+        </div>
+        <YearSummary year={year} />
+      </section>
+    </div>
+  )
+}
+
+/** The cards for one date. The date controls above stay put while these load. */
+function DayCards({ date }: { date: string }) {
+  const { data: day, updating } = useListQuery(serviceTotalsQuery(date))
+  if (!day) return <TotalsCardsSkeleton />
+
+  const weekday = weekdayOf(date)
+  const isSunday = weekday === 0
+  const isWednesday = weekday === 3
+
+  // Cards to show for this date. The expected services always show; anything else only if it has money in it,
+  // so nothing recorded on this date is ever hidden.
+  const expected: BucketKey[] = isSunday ? ['SUNDAY_MORNING', 'SUNDAY_AFTERNOON'] : isWednesday ? ['WEDNESDAY'] : []
+  const extra = (['SUNDAY_MORNING', 'SUNDAY_AFTERNOON', 'SUNDAY', 'WEDNESDAY'] as BucketKey[]).filter(
+    (k) => !expected.includes(k) && bucketTotal(day[k]) !== 0,
+  )
+  const serviceCards = [...expected, ...extra]
+  const sundayTotal = addBuckets([day.SUNDAY_MORNING, day.SUNDAY_AFTERNOON, day.SUNDAY])
+  const hasNone = bucketTotal(day.NONE) !== 0
+  const showWholeDay = hasNone && serviceCards.length > 0 // on an ordinary weekday it would just repeat the card above
+  const allZero = Object.values(day).every((b) => bucketTotal(b) === 0)
+  const wholeDay = addBuckets(Object.values(day))
+
+  return (
+    <UpdatingRegion updating={updating}>
+      <div className="space-y-5">
         {allZero ? (
           <Empty title="Nothing recorded for this date">
             {isSunday || isWednesday
@@ -207,29 +246,20 @@ function ServiceTotals() {
             Entries with no service chosen are shown on their own and are not part of the Sunday total.
           </p>
         )}
-      </section>
+      </div>
+    </UpdatingRegion>
+  )
+}
 
-      {/* ---------------------------- the year ---------------------------- */}
-      <section className="space-y-5" aria-labelledby="year-heading">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <h2 id="year-heading" className="text-xl">
-            Total for {year}
-          </h2>
-          <div className="w-32">
-            <Field label="Year">
-              {(p) => (
-                <select {...p} className={inputClass} value={year} onChange={(e) => navigate({ search: (s) => ({ ...s, year: Number(e.target.value) }) })}>
-                  {years.sort((a, b) => b - a).map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
-          </div>
-        </div>
+/** The year's totals and the month-by-month table. */
+function YearSummary({ year }: { year: number }) {
+  const { data: yr, updating } = useListQuery(yearSummaryQuery(year))
+  if (!yr) return <YearSkeleton />
+  const yearTotal = yr.totals
 
+  return (
+    <UpdatingRegion updating={updating}>
+      <div className="space-y-5">
         <div className="grid gap-4 md:grid-cols-3">
           <StatCard tone="soft" icon={Coins} label="Tithes" amount={sumSplit(yearTotal.tithes)} note={<SplitNote s={yearTotal.tithes} />} />
           <StatCard tone="accent" icon={Gift} label="Offerings" amount={sumSplit(yearTotal.offerings)} note={<SplitNote s={yearTotal.offerings} />} />
@@ -266,7 +296,7 @@ function ServiceTotals() {
             </tfoot>
           </table>
         </div>
-      </section>
-    </div>
+      </div>
+    </UpdatingRegion>
   )
 }

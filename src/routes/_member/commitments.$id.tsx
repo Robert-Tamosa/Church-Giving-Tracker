@@ -7,10 +7,12 @@ import { Badge, Card, Empty } from '~/components/ui'
 import { FUND_LABELS } from '~/lib/money'
 import { commitmentQuery } from '~/lib/queries'
 import { periodText } from '~/lib/schedule'
+import { CommitmentDetailSkeleton } from '~/components/skeletons'
 
 export const Route = createFileRoute('/_member/commitments/$id')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(commitmentQuery(params.id)),
   component: CommitmentDetail,
+  pendingComponent: CommitmentDetailSkeleton,
 })
 
 function CommitmentDetail() {

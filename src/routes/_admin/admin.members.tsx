@@ -7,18 +7,21 @@ import { formatDateTime } from '~/lib/format'
 import { memberCountsQuery, membersQuery } from '~/lib/queries'
 import { MEMBER_STATUSES, passwordSchema, type MemberStatus } from '~/lib/validators'
 import { resetMemberPasswordFn, reviewMemberFn } from '~/server/fns/members'
+import { MemberRowsSkeleton, MembersSkeleton } from '~/components/skeletons'
+import { UpdatingRegion } from '~/components/updating'
+import { useListQuery } from '~/lib/use-list-query'
 
 const searchSchema = z.object({ status: z.enum(MEMBER_STATUSES).default('PENDING').catch('PENDING') })
 
 export const Route = createFileRoute('/_admin/admin/members')({
   validateSearch: searchSchema,
-  loaderDeps: ({ search }) => ({ status: search.status }),
-  loader: ({ context, deps }) =>
+  loader: ({ context }) =>
     Promise.all([
-      context.queryClient.ensureQueryData(membersQuery(deps.status)),
+      context.queryClient.ensureQueryData(membersQuery('PENDING')),
       context.queryClient.ensureQueryData(memberCountsQuery),
     ]),
   component: Members,
+  pendingComponent: MembersSkeleton,
 })
 
 type Member = { id: string; name: string; username: string | null; createdAt: string }
@@ -33,7 +36,7 @@ function randomPassword() {
 function Members() {
   const { status } = Route.useSearch()
   const qc = useQueryClient()
-  const { data: members } = useSuspenseQuery(membersQuery(status))
+  const { data: members, updating } = useListQuery(membersQuery(status))
   const { data: counts } = useSuspenseQuery(memberCountsQuery)
   const [review, setReview] = useState<{ member: Member; decision: MemberStatus } | null>(null)
   const [resetFor, setResetFor] = useState<Member | null>(null)
@@ -98,7 +101,10 @@ function Members() {
         ))}
       </nav>
 
-      {members.length === 0 ? (
+      <UpdatingRegion updating={updating}>
+      {!members ? (
+        <MemberRowsSkeleton />
+      ) : members.length === 0 ? (
         <Empty title={status === 'PENDING' ? 'No signups waiting' : 'Nobody here'}>
           {status === 'PENDING' ? 'New signups will appear here for you to review.' : 'Members with this status will be listed here.'}
         </Empty>
@@ -146,6 +152,7 @@ function Members() {
           ))}
         </ul>
       )}
+      </UpdatingRegion>
 
       <ConfirmDialog
         open={!!review}

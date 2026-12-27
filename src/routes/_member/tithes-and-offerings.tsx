@@ -1,11 +1,13 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { Coins, Gift } from 'lucide-react'
 import { Amount, Badge, Empty, inputClass, Pager, StatCard } from '~/components/ui'
 import { formatDay } from '~/lib/format'
 import { FUND_LABELS, SERVICE_LABELS } from '~/lib/money'
 import { myTithesQuery } from '~/lib/queries'
+import { TithesSkeleton } from '~/components/skeletons'
+import { UpdatingRegion } from '~/components/updating'
+import { useListQuery } from '~/lib/use-list-query'
 
 const searchSchema = z.object({
   page: z.number().int().min(0).default(0).catch(0),
@@ -14,15 +16,16 @@ const searchSchema = z.object({
 
 export const Route = createFileRoute('/_member/tithes-and-offerings')({
   validateSearch: searchSchema,
-  loaderDeps: ({ search }) => ({ page: search.page, fund: search.fund }),
-  loader: ({ context, deps }) => context.queryClient.ensureQueryData(myTithesQuery(deps.page, deps.fund)),
+  loader: ({ context }) => context.queryClient.ensureQueryData(myTithesQuery(0)),
   component: TithesAndOfferings,
+  pendingComponent: TithesSkeleton,
 })
 
 function TithesAndOfferings() {
   const { page, fund } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
-  const { data } = useSuspenseQuery(myTithesQuery(page, fund))
+  const { data, updating } = useListQuery(myTithesQuery(page, fund))
+  if (!data) return <TithesSkeleton /> // only the very first time, e.g. a bookmarked filtered link
 
   return (
     <div className="space-y-6">
@@ -52,6 +55,7 @@ function TithesAndOfferings() {
         </label>
       </div>
 
+      <UpdatingRegion updating={updating}>
       {data.rows.length === 0 ? (
         <Empty title="Nothing recorded yet">Tithes and offerings the treasurer records for you will show up here.</Empty>
       ) : (
@@ -75,7 +79,7 @@ function TithesAndOfferings() {
                       <Badge tone={r.kind === 'REVERSAL' ? 'accent' : 'primary'}>
                         {r.kind === 'REVERSAL' ? `Reversal (${FUND_LABELS[r.fund]})` : FUND_LABELS[r.fund]}
                       </Badge>
-                    </td>
+                    </td> 
                     <td className="px-4 py-3 text-mute">{r.service ? SERVICE_LABELS[r.service] : '—'}</td>
                     <td className="px-4 py-3 text-mute">{r.note ?? '—'}</td>
                     <td className="px-4 py-3 text-right font-medium">
@@ -89,6 +93,7 @@ function TithesAndOfferings() {
           <Pager page={page} hasMore={data.hasMore} onChange={(p) => navigate({ search: (s) => ({ ...s, page: p }) })} />
         </>
       )}
+      </UpdatingRegion>
     </div>
   )
 }

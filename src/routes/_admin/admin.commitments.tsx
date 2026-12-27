@@ -14,6 +14,7 @@ import { createCommitmentSchema } from '~/lib/validators'
 import {
   addMembersToCommitmentFn, createCommitmentFn, setAmountsFn,
 } from '~/server/fns/commitments'
+import { CommitmentsSkeleton, TableSkeleton } from '~/components/skeletons'
 
 export const Route = createFileRoute('/_admin/admin/commitments')({
   loader: ({ context }) =>
@@ -22,6 +23,7 @@ export const Route = createFileRoute('/_admin/admin/commitments')({
       context.queryClient.ensureQueryData(memberOptionsQuery),
     ]),
   component: Commitments,
+  pendingComponent: CommitmentsSkeleton,
 })
 
 const toInput = (centavos: number) => (centavos / 100).toFixed(2)
@@ -410,7 +412,7 @@ function Manage({ commitment }: { commitment: ListItem }) {
       )}
 
       {isPending ? (
-        <p className="text-sm text-mute">Loading members…</p>
+        <div role="status"><span className="sr-only">Loading members</span><TableSkeleton rows={4} cols={4} /></div>
       ) : error ? (
         <Notice tone="error">{errorMessage(error)}</Notice>
       ) : (

@@ -1,7 +1,8 @@
-import { Link, useNavigate, useRouter, type LinkProps } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter, useRouterState, type LinkProps } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Church, LogOut, Menu, X, type LucideIcon } from 'lucide-react'
+import { LogOut, Menu, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useAfterDelay } from '~/lib/use-after-delay'
 import type { SessionUser } from '~/server/fns/session'
 import { authClient } from '~/lib/auth-client'
 
@@ -13,7 +14,7 @@ export function useSignOut() {
   const navigate = useNavigate()
   return async () => {
     await authClient.signOut()
-    qc.clear()
+    qc.clear() // nothing from the last person's session may linger in memory
     await router.invalidate()
     await navigate({ to: '/login' })
   }
@@ -22,7 +23,7 @@ export function useSignOut() {
 export function Brand({ onNavigate, size = 'md', name = 'Church Giving Tracker' }: { onNavigate?: () => void; size?: 'sm' | 'md'; name?: string }) {
   return (
     <Link to="/" onClick={onNavigate} className="flex items-center gap-2.5">
-      <img src="/church-logo.png" alt="Church Logo" className={size === 'sm' ? 'size-10' : 'size-15'} />  
+      <img src="/church-logo.png" alt="Church Logo" className={size === 'sm' ? 'size-10' : 'size-15'} />
       <span className={`font-bold leading-tight tracking-tight text-ink ${size === 'sm' ? 'text-base' : 'text-lg'}`}>{name}</span>
     </Link>
   )
@@ -106,6 +107,8 @@ function SidebarContent({
 export function Shell({ user, nav, children }: { user: SessionUser; nav: NavItem[]; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const drawer = useRef<HTMLDialogElement>(null)
+  // Any navigation or filter/page change that is waiting on data. Under 150 ms nothing is shown at all.
+  const loading = useAfterDelay(useRouterState({ select: (st) => st.isLoading }), 150)
 
   // Native <dialog>: the rest of the page goes dark and inert, focus stays inside, Esc closes.
   useEffect(() => {
@@ -129,6 +132,12 @@ export function Shell({ user, nav, children }: { user: SessionUser; nav: NavItem
 
   return (
     <div className="min-h-dvh lg:pl-64">
+      {loading && (
+        <div role="progressbar" aria-label="Loading" className="fixed inset-x-0 top-0 z-[60] h-1 overflow-hidden bg-primary-soft">
+          <div className="h-full w-1/3 animate-[nav-progress_1.1s_ease-in-out_infinite] bg-primary" />
+        </div>
+      )}
+
       {/* Large screens: fixed left sidebar */}
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 border-r border-line bg-surface lg:block">
         <SidebarContent user={user} nav={nav} />
@@ -161,7 +170,9 @@ export function Shell({ user, nav, children }: { user: SessionUser; nav: NavItem
         <SidebarContent user={user} nav={nav} brandName="Church Giving Tracker" onNavigate={() => setOpen(false)} onClose={() => setOpen(false)} />
       </dialog>
 
-      <main className="mx-auto max-w-5xl px-4 py-8 lg:px-8">{children}</main>
+      <main aria-busy={loading} className="mx-auto max-w-5xl px-4 py-8 lg:px-8">
+        {children}
+      </main>
     </div>
   )
 }

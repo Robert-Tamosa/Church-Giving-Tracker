@@ -11,18 +11,21 @@ import { formatDateTime, formatDay, todayYmd } from '~/lib/format'
 import { formatPHP, FUND_LABELS, METHOD_LABELS, parseAmountToCentavos, SERVICE_LABELS, type SERVICES } from '~/lib/money'
 import { adminLedgerQuery, memberOptionsQuery } from '~/lib/queries'
 import { adjustBalanceFn, recordGiftFn, recordTithesOfferingsFn, reverseEntryFn } from '~/server/fns/ledger'
+import { LedgerSkeleton, TableSkeleton } from '~/components/skeletons'
+import { UpdatingRegion } from '~/components/updating'
+import { useListQuery } from '~/lib/use-list-query'
 
 const searchSchema = z.object({ page: z.number().int().min(0).default(0).catch(0) })
 
 export const Route = createFileRoute('/_admin/admin/ledger')({
   validateSearch: searchSchema,
-  loaderDeps: ({ search }) => ({ page: search.page }),
-  loader: ({ context, deps }) =>
+  loader: ({ context }) =>
     Promise.all([
-      context.queryClient.ensureQueryData(adminLedgerQuery(deps.page)),
+      context.queryClient.ensureQueryData(adminLedgerQuery(0)),
       context.queryClient.ensureQueryData(memberOptionsQuery),
     ]),
   component: Ledger,
+  pendingComponent: LedgerSkeleton,
 })
 
 const newKey = () => crypto.randomUUID()
@@ -37,7 +40,7 @@ function Ledger() {
   const { page } = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const qc = useQueryClient()
-  const { data: ledger } = useSuspenseQuery(adminLedgerQuery(page))
+  const { data: ledger, updating } = useListQuery(adminLedgerQuery(page))
   const [mode, setMode] = useState<Mode>('gift')
   const [notice, setNotice] = useState<string | null>(null)
   const refresh = () => qc.invalidateQueries({ queryKey: ['admin'] })
@@ -46,7 +49,7 @@ function Ledger() {
     refresh()
   }
 
-  const [reversing, setReversing] = useState<(typeof ledger.rows)[number] | null>(null)
+  const [reversing, setReversing] = useState<NonNullable<typeof ledger>['rows'][number] | null>(null)
   const [reason, setReason] = useState('')
   const [reverseKey, setReverseKey] = useState(newKey)
   const reverseMut = useMutation({
@@ -60,7 +63,7 @@ function Ledger() {
     },
   })
 
-  const where = (e: (typeof ledger.rows)[number]) =>
+  const where = (e: NonNullable<typeof ledger>['rows'][number]) =>
     e.commitmentTitle ?? `${FUND_LABELS[e.fund]}${e.service ? ` · ${SERVICE_LABELS[e.service]}` : ''}`
 
   return (
@@ -96,7 +99,10 @@ function Ledger() {
 
       <section className="space-y-3">
         <h2 className="text-xl">Recent entries</h2>
-        {ledger.rows.length === 0 ? (
+        <UpdatingRegion updating={updating}>
+        {!ledger ? (
+          <TableSkeleton rows={8} cols={5} />
+        ) : ledger.rows.length === 0 ? (
           <Empty title="No entries yet">Recorded gifts, tithes and offerings will be listed here.</Empty>
         ) : (
           <>
@@ -158,6 +164,7 @@ function Ledger() {
             <Pager page={page} hasMore={ledger.hasMore} onChange={(p) => navigate({ search: { page: p } })} />
           </>
         )}
+        </UpdatingRegion>
       </section>
 
       <ConfirmDialog

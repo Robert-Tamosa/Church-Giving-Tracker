@@ -2,6 +2,7 @@ import { createRouter } from '@tanstack/react-router'
 import { QueryClient } from '@tanstack/react-query'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
 import { routeTree } from './routeTree.gen'
+import { GenericSkeleton } from './components/skeletons'
 import { ErrorView, NotFoundView } from './components/ui'
 
 export function getRouter() {
@@ -13,6 +14,9 @@ export function getRouter() {
     context: { queryClient },
     defaultPreload: 'intent',
     defaultPreloadStaleTime: 0,
+    defaultPendingComponent: GenericSkeleton,
+    defaultPendingMs: 150,
+    defaultPendingMinMs: 350,
     scrollRestoration: true,
     defaultErrorComponent: ErrorView,
     defaultNotFoundComponent: NotFoundView,
