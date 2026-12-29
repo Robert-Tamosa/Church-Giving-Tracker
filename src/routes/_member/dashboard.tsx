@@ -3,6 +3,8 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { CommitmentProgress } from '~/components/commitment-progress'
 import { FundChip } from '~/components/fund-icon'
 import { Badge, Card, Empty } from '~/components/ui'
+import { commitmentStatus, describeStatus, worthABadge } from '~/lib/commitment-status'
+import { todayYmd } from '~/lib/format'
 import { FUND_LABELS } from '~/lib/money'
 import { myCommitmentsQuery } from '~/lib/queries'
 import { periodText } from '~/lib/schedule'
@@ -36,7 +38,9 @@ function Dashboard() {
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2">
           {commitments.map((c) => {
-            const done = c.schedule === 'PERIOD' && c.remaining !== null && c.remaining <= 0
+            const status = commitmentStatus(c, todayYmd())
+            const done = status.kind === 'FULFILLED'
+            const badge = describeStatus(status, 'member')
             return (
               <li key={c.id}>
                 <Link
@@ -50,10 +54,10 @@ function Dashboard() {
                       <p className="text-lg font-bold leading-tight tracking-tight">{c.name}</p>
                       <p className="mt-0.5 text-sm text-mute">{FUND_LABELS[c.type]}</p>
                     </div>
-                    {done && <Badge tone="accent">Fulfilled</Badge>}
+                    {worthABadge(status) && <Badge tone={badge.tone}>{badge.label}</Badge>}
                   </div>
                   <p className="mt-2 text-xs text-mute">{periodText(c)}</p>
-                  <CommitmentProgress schedule={c.schedule} targetAmount={c.targetAmount} paid={c.paid} monthPaid={c.monthPaid} />
+                  <CommitmentProgress schedule={c.schedule} startDate={c.startDate} endDate={c.endDate} targetAmount={c.targetAmount} paid={c.paid} monthPaid={c.monthPaid} />
                 </Link>
               </li>
             )

@@ -1,10 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
+import { z } from 'zod'
 import {
   Amount, Badge, Button, Card, ConfirmDialog, Empty, errorMessage, Field, inputClass, Notice, Summary,
 } from '~/components/ui'
 import { FundChip } from '~/components/fund-icon'
+import { commitmentStatus, describeStatus } from '~/lib/commitment-status'
 import { fieldErrors } from '~/lib/forms'
 import { formatDay, todayYmd } from '~/lib/format'
 import { COMMITMENT_TYPES, formatPHP, FUND_LABELS, parseAmountToCentavos, type CommitmentType } from '~/lib/money'
@@ -17,6 +19,8 @@ import {
 import { CommitmentsSkeleton, TableSkeleton } from '~/components/skeletons'
 
 export const Route = createFileRoute('/_admin/admin/commitments')({
+  // ?open=<commitment id> opens that commitment's member list straight away (used by the Follow-up page).
+  validateSearch: z.object({ open: z.string().uuid().optional().catch(undefined) }),
   loader: ({ context }) =>
     Promise.all([
       context.queryClient.ensureQueryData(adminCommitmentsQuery),
@@ -30,7 +34,8 @@ const toInput = (centavos: number) => (centavos / 100).toFixed(2)
 
 function Commitments() {
   const { data: list } = useSuspenseQuery(adminCommitmentsQuery)
-  const [openId, setOpenId] = useState<string | null>(null)
+  const { open: openFromLink } = Route.useSearch()
+  const [openId, setOpenId] = useState<string | null>(openFromLink ?? null)
   const [justCreated, setJustCreated] = useState<string | null>(null)
 
   return (
@@ -418,13 +423,14 @@ function Manage({ commitment }: { commitment: ListItem }) {
       ) : (
         <>
           <div className="overflow-x-auto rounded-md border border-line">
-            <table className="w-full min-w-[40rem] text-left text-sm">
+            <table className="w-full min-w-[46rem] text-left text-sm">
               <thead className="border-b border-line bg-primary-wash text-primary-dark">
                 <tr>
                   <th className="px-3 py-2 font-medium">Member</th>
                   <th className="px-3 py-2 font-medium">{monthly ? 'Amount per month (₱)' : 'Total amount (₱)'}</th>
                   <th className="px-3 py-2 text-right font-medium">Paid</th>
                   <th className="px-3 py-2 text-right font-medium">{monthly ? 'This month' : 'Remaining'}</th>
+                  <th className="px-3 py-2 font-medium">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -498,6 +504,18 @@ function Manage({ commitment }: { commitment: ListItem }) {
                         ) : (
                           <Amount centavos={Math.max(r.targetAmount - r.paid, 0)} />
                         )}
+                      </td>
+                      <td className="px-3 py-2 align-top">
+                        {(() => {
+                          const st = commitmentStatus({ ...commitment, targetAmount: r.targetAmount, paid: r.paid }, todayYmd())
+                          const d = describeStatus(st, 'treasurer')
+                          return (
+                            <>
+                              <Badge tone={d.tone}>{d.label}</Badge>
+                              {(st.kind === 'BEHIND' || st.kind === 'ENDED_UNPAID') && <p className="mt-1 text-xs text-mute">{formatPHP(st.owed)} owed</p>}
+                            </>
+                          )
+                        })()}
                       </td>
                     </tr>
                   )

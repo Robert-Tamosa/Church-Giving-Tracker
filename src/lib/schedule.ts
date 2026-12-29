@@ -35,3 +35,8 @@ export function addDays(ymd: string, n: number) {
 /** 0 = Sunday ... 6 = Saturday */
 export const weekdayOf = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay()
 export const sundayOnOrBefore = (ymd: string) => addDays(ymd, -weekdayOf(ymd))
+
+/** Whole days from one calendar date to another (positive when `to` is later). */
+export function daysBetween(from: string, to: string) {
+  return Math.round((new Date(`${to}T00:00:00Z`).getTime() - new Date(`${from}T00:00:00Z`).getTime()) / 86_400_000)
+}

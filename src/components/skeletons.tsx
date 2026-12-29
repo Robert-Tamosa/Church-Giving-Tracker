@@ -248,6 +248,17 @@ export const AuditSkeleton = () => (
   </Loading>
 )
 
+export const FollowUpSkeleton = () => (
+  <Loading label="Loading follow-up">
+    <Heading />
+    <div className="grid gap-4 sm:grid-cols-2">
+      <StatCardSkeleton />
+      <StatCardSkeleton />
+    </div>
+    <TableSkeleton rows={5} cols={5} />
+  </Loading>
+)
+
 /** Used for any page that does not have its own. */
 export const GenericSkeleton = () => (
   <Loading label="Loading">

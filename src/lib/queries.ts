@@ -6,6 +6,7 @@ import { adminCommitmentsFn, commitmentAssignmentsFn, commitmentDetailFn, member
 import { adminLedgerFn, myHistoryFn, myTithesOfferingsFn } from '../server/fns/ledger'
 import { listMembersFn, memberCountsFn, searchMembersFn } from '../server/fns/members'
 import { serviceTotalsFn, yearSummaryFn } from '../server/fns/services'
+import { followUpFn } from '../server/fns/followup'
 import { getSessionFn } from '../server/fns/session'
 
 export const sessionQuery = queryOptions({
@@ -58,3 +59,5 @@ export const serviceTotalsQuery = (date: string) =>
   queryOptions({ queryKey: ['admin', 'service-totals', date], queryFn: () => serviceTotalsFn({ data: { date } }) })
 export const yearSummaryQuery = (year: number) =>
   queryOptions({ queryKey: ['admin', 'year-summary', year], queryFn: () => yearSummaryFn({ data: { year } }) })
+
+export const followUpQuery = queryOptions({ queryKey: ['admin', 'follow-up'], queryFn: () => followUpFn() })
